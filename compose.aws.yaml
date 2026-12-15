@@ -1,0 +1,22 @@
+# EC2 전용 오버라이드: 컨테이너 로그를 CloudWatch Logs(/foodtruck)로 전송
+#   docker compose -f compose.yaml -f compose.aws.yaml up -d --build
+# 로그 전송은 호스트의 Docker 데몬이 EC2 IAM 역할(CloudWatchAgentServerPolicy)로 수행합니다.
+# Docker 20.10+ 는 로컬 캐시(dual logging)도 남기므로 docker compose logs 로도 볼 수 있습니다.
+services:
+  nginx:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:?AWS_REGION is required for compose.aws.yaml}
+        awslogs-group: /foodtruck
+        awslogs-create-group: "true"
+        awslogs-stream: nginx
+
+  api:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:?AWS_REGION is required for compose.aws.yaml}
+        awslogs-group: /foodtruck
+        awslogs-create-group: "true"
+        awslogs-stream: api

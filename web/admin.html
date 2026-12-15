@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>운영자 · 푸드트럭</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">🚚 운영자</div>
+    <nav>
+      <a href="/admin.html" class="active">운영자</a>
+      <a href="/" target="_blank" rel="noopener">손님 화면</a>
+      <a href="/architecture.html">구성도</a>
+      <a href="#" id="logout" class="hidden">잠금</a>
+    </nav>
+  </header>
+
+  <!-- PIN 입력 -->
+  <section id="pin-screen" class="pin-box card">
+    <h2>운영자 PIN</h2>
+    <form id="pin-form">
+      <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" required autofocus>
+      <div id="pin-msg" class="alert error hidden" style="margin-top:10px"></div>
+      <button class="btn primary block" style="margin-top:12px">확인</button>
+    </form>
+  </section>
+
+  <main id="app" class="hidden">
+    <div class="tabs" role="tablist">
+      <button data-tab="orders" class="active">주문 관리</button>
+      <button data-tab="menus">메뉴 · 품절</button>
+      <button data-tab="history">내역</button>
+    </div>
+    <div id="msg" class="alert hidden" role="alert"></div>
+
+    <!-- 주문 관리 + 현장 주문 -->
+    <section id="tab-orders" class="admin-grid">
+      <div class="card">
+        <h2>현장 주문</h2>
+        <div id="quick-menu" class="quick-menu"></div>
+        <div id="onsite-cart" style="margin-top:12px"></div>
+        <div class="total-line"><span>합계</span><span id="onsite-total">0원</span></div>
+        <div class="choice" style="margin-bottom:10px">
+          <label><input type="radio" name="onsite-pay" value="CARD" checked><span>💳 카드</span></label>
+          <label><input type="radio" name="onsite-pay" value="TRANSFER"><span>🏦 이체</span></label>
+        </div>
+        <label class="row" style="margin-bottom:10px;font-weight:700">
+          <input type="checkbox" id="onsite-paid" style="width:22px;height:22px"> POS 결제 확인 완료
+        </label>
+        <button id="onsite-submit" class="btn primary block" disabled>현장 주문 접수</button>
+        <div id="onsite-result" class="hidden big-no" style="padding:10px 0 0">
+          <div class="label">접수된 주문 번호</div>
+          <div class="no" id="onsite-no" style="font-size:4rem">-</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="margin-bottom:10px">
+          <h2 style="margin:0">오늘 주문 <span class="muted small" id="order-count"></span></h2>
+          <span class="spacer"></span>
+          <div class="tabs" style="margin:0" id="filters">
+            <button data-f="active" class="active">진행 중</button>
+            <button data-f="done">완료</button>
+            <button data-f="all">전체</button>
+          </div>
+        </div>
+        <p class="small muted" style="margin-top:0">
+          5초마다 자동 새로고침 · <span style="background:#fff9db;padding:0 4px">노란 강조</span> = 결제 완료, 아직 미완료 ·
+          마지막 갱신 <span id="last-refresh">-</span>
+        </p>
+        <div id="orders" class="order-list"></div>
+      </div>
+    </section>
+
+    <!-- 메뉴 · 품절 -->
+    <section id="tab-menus" class="card hidden">
+      <h2>메뉴 · 품절 · 이미지</h2>
+      <p class="small muted">품절로 바꾸면 손님 화면에 바로 "품절"로 표시되고 서버에서도 주문을 거부합니다.
+        이미지 URL은 S3 객체 URL 등 https 주소를 넣으세요(비우면 이미지 없이 표시).</p>
+      <div id="menu-admin" class="menu-admin"></div>
+    </section>
+
+    <!-- 내역 -->
+    <section id="tab-history" class="hidden">
+      <div class="card">
+        <div class="row">
+          <label for="h-date" class="small muted">영업일</label>
+          <input id="h-date" type="date" style="width:auto">
+          <button id="h-load" class="btn">조회</button>
+          <button id="h-csv" class="btn">CSV 다운로드</button>
+          <span class="spacer"></span>
+          <button id="h-backup" class="btn info">영업 종료 · S3 백업</button>
+          <span id="s3-state" class="badge"></span>
+        </div>
+        <div id="backup-msg" class="alert hidden" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card">
+        <h2>요약 <span class="muted small" id="h-label"></span></h2>
+        <div id="h-stats" class="stats"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>번호</th><th>접수 시각</th><th>채널</th><th>메뉴</th><th>금액</th>
+              <th>결제 수단</th><th>결제</th><th>최종 상태</th><th>요청사항</th>
+            </tr></thead>
+            <tbody id="h-rows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <h2 style="margin:0">S3 백업 목록</h2>
+          <span class="spacer"></span>
+          <button id="b-load" class="btn sm">새로고침</button>
+        </div>
+        <p class="small muted">다운로드 링크는 발급 후 10분간 유효합니다(presigned URL).</p>
+        <div id="b-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

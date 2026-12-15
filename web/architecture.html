@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>시스템 구성도 · 푸드트럭</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .diagram .region { fill: #fff8f0; stroke: #f08c00; stroke-width: 2; }
+    .diagram .vpc { fill: #f3f9ff; stroke: #1c7ed6; stroke-width: 2; }
+    .diagram .subnet { fill: #ebfbee; stroke: #2b8a3e; stroke-width: 1.5; }
+    .diagram .sg { fill: none; stroke: #c92a2a; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .diagram .az { fill: none; stroke: #868e96; stroke-width: 1.5; stroke-dasharray: 8 5; }
+    .diagram .asg { fill: #fff9db; fill-opacity: .6; stroke: #e67700; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .diagram .ec2 { fill: #fff; stroke: #e67700; stroke-width: 2; }
+    .diagram .box { fill: #fff; stroke: #495057; stroke-width: 1.5; }
+    .diagram .ctr { fill: #e7f5ff; stroke: #1971c2; stroke-width: 1.5; }
+    .diagram .data { fill: #f3f0ff; stroke: #6741d9; stroke-width: 1.5; }
+    .diagram .svc { fill: #fff; stroke: #2b8a3e; stroke-width: 2; }
+    .diagram .iam { fill: #fff0f6; stroke: #c2255c; stroke-width: 1.5; }
+    .diagram .t { font-size: 14px; fill: #1f2328; }
+    .diagram .tb { font-size: 14px; font-weight: 700; fill: #1f2328; }
+    .diagram .ts { font-size: 12px; fill: #495057; }
+    .diagram .lbl { font-size: 13px; font-weight: 700; }
+    .diagram .arrow { stroke: #343a40; stroke-width: 2; fill: none; }
+    .diagram .arrow-aws { stroke: #2b8a3e; stroke-width: 2; fill: none; }
+    .diagram .perm { stroke: #c2255c; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+    .diagram .dash { stroke: #495057; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+    td:first-child { white-space: nowrap; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">🚚 시스템 구성도</div>
+    <nav>
+      <a href="/">손님 주문</a>
+      <a href="/status.html">주문 상태</a>
+      <a href="/admin.html">운영자</a>
+      <a href="/architecture.html" class="active">구성도</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. 현재 구성 — 푸드트럭 1대, EC2 한 대에 Docker Compose</h2>
+      <svg class="diagram" viewBox="0 0 1000 600" role="img"
+           aria-label="손님 휴대폰과 운영자 태블릿이 인터넷을 거쳐 AWS 리전 VPC 퍼블릭 서브넷의 EC2에 접속. EC2 안 Docker Compose의 nginx, api, postgres와 pgdata 볼륨. api는 IAM 역할로 S3에 백업하고 로그는 CloudWatch Logs로 전송">
+        <defs>
+          <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#343a40"/></marker>
+          <marker id="a1g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#2b8a3e"/></marker>
+          <marker id="a1p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#c2255c"/></marker>
+        </defs>
+
+        <!-- 사용자 -->
+        <rect class="box" x="15" y="150" width="155" height="62" rx="10"/>
+        <text class="tb" x="92" y="176" text-anchor="middle">📱 손님 휴대폰</text>
+        <text class="ts" x="92" y="197" text-anchor="middle">모바일 웹 /, /status.html</text>
+        <rect class="box" x="15" y="300" width="155" height="62" rx="10"/>
+        <text class="tb" x="92" y="326" text-anchor="middle">📟 운영자 태블릿</text>
+        <text class="ts" x="92" y="347" text-anchor="middle">/admin.html (PIN)</text>
+
+        <!-- 인터넷 -->
+        <ellipse cx="240" cy="256" rx="48" ry="32" fill="#f1f3f5" stroke="#868e96" stroke-width="1.5"/>
+        <text class="tb" x="240" y="261" text-anchor="middle">인터넷</text>
+        <path class="arrow" d="M170 181 L198 236" marker-end="url(#a1)"/>
+        <path class="arrow" d="M170 331 L198 276" marker-end="url(#a1)"/>
+
+        <!-- 리전 / VPC -->
+        <rect class="region" x="305" y="15" width="680" height="570" rx="14"/>
+        <text class="lbl" x="320" y="38" fill="#e67700">AWS 리전 (예: ap-northeast-2 서울)</text>
+        <rect class="vpc" x="322" y="55" width="448" height="515" rx="12"/>
+        <text class="lbl" x="336" y="76" fill="#1971c2">VPC</text>
+
+        <!-- IGW -->
+        <rect class="box" x="333" y="231" width="72" height="50" rx="8"/>
+        <text class="tb" x="369" y="253" text-anchor="middle">IGW</text>
+        <text class="ts" x="369" y="271" text-anchor="middle">게이트웨이</text>
+        <path class="arrow" d="M288 256 L331 256" marker-end="url(#a1)"/>
+
+        <!-- 퍼블릭 서브넷 / 보안 그룹 / EC2 -->
+        <rect class="subnet" x="420" y="88" width="338" height="470" rx="10"/>
+        <text class="lbl" x="432" y="108" fill="#2b8a3e">퍼블릭 서브넷</text>
+        <rect class="sg" x="432" y="118" width="314" height="430" rx="10"/>
+        <text class="ts" x="444" y="137" fill="#c92a2a" style="font-weight:700">보안 그룹: 80 허용 · 22는 내 IP만</text>
+        <rect class="ec2" x="444" y="146" width="290" height="392" rx="10"/>
+        <text class="tb" x="458" y="168">EC2 (Ubuntu) · Docker Compose</text>
+
+        <rect class="iam" x="458" y="180" width="262" height="34" rx="8"/>
+        <text class="tb" x="589" y="202" text-anchor="middle" fill="#a61e4d">🔑 IAM 역할 (인스턴스 프로파일)</text>
+
+        <rect class="ctr" x="458" y="232" width="262" height="52" rx="8"/>
+        <text class="tb" x="589" y="254" text-anchor="middle">nginx :80</text>
+        <text class="ts" x="589" y="273" text-anchor="middle">정적 파일 + /api/ → api:5000 프록시</text>
+
+        <rect class="ctr" x="458" y="312" width="262" height="52" rx="8"/>
+        <text class="tb" x="589" y="334" text-anchor="middle">api :5000</text>
+        <text class="ts" x="589" y="353" text-anchor="middle">Flask + gunicorn · psycopg · boto3</text>
+
+        <rect class="ctr" x="458" y="392" width="150" height="52" rx="8"/>
+        <text class="tb" x="533" y="414" text-anchor="middle">postgres :5432</text>
+        <text class="ts" x="533" y="433" text-anchor="middle">16-alpine</text>
+
+        <rect class="data" x="628" y="392" width="92" height="52" rx="8"/>
+        <text class="tb" x="674" y="414" text-anchor="middle">볼륨</text>
+        <text class="ts" x="674" y="433" text-anchor="middle">pgdata</text>
+
+        <text class="ts" x="458" y="474">restart: unless-stopped · db healthcheck(pg_isready)</text>
+        <text class="ts" x="458" y="494">재부팅·down/up 후에도 pgdata 유지</text>
+        <text class="ts" x="458" y="514">(down -v 를 쓰면 삭제됨)</text>
+
+        <path class="arrow" d="M405 256 L456 256" marker-end="url(#a1)"/>
+        <path class="arrow" d="M589 284 L589 310" marker-end="url(#a1)"/>
+        <path class="arrow" d="M533 364 L533 390" marker-end="url(#a1)"/>
+        <path class="arrow" d="M608 418 L626 418" marker-end="url(#a1)"/>
+
+        <!-- 리전 서비스 (VPC 밖) -->
+        <rect class="svc" x="790" y="270" width="180" height="84" rx="10"/>
+        <text class="tb" x="880" y="294" text-anchor="middle">🪣 S3 버킷</text>
+        <text class="ts" x="880" y="314" text-anchor="middle">일일 내역 백업</text>
+        <text class="ts" x="880" y="332" text-anchor="middle">truck-1/날짜/orders.csv·json</text>
+        <text class="ts" x="880" y="348" text-anchor="middle">퍼블릭 액세스 차단</text>
+
+        <rect class="svc" x="790" y="420" width="180" height="76" rx="10"/>
+        <text class="tb" x="880" y="444" text-anchor="middle">📈 CloudWatch Logs</text>
+        <text class="ts" x="880" y="464" text-anchor="middle">로그 그룹 /foodtruck</text>
+        <text class="ts" x="880" y="482" text-anchor="middle">스트림 nginx · api</text>
+
+        <!-- api → S3 -->
+        <path class="arrow-aws" d="M720 330 L788 316" marker-end="url(#a1g)"/>
+        <text class="ts" x="728" y="306" fill="#2b8a3e" style="font-weight:700">백업 업로드</text>
+        <!-- 컨테이너 로그 → CloudWatch -->
+        <path class="arrow-aws" d="M720 270 C760 270 750 450 788 452" marker-end="url(#a1g)"/>
+        <text class="ts" x="744" y="404" fill="#2b8a3e" style="font-weight:700">awslogs</text>
+        <!-- IAM 역할 권한 -->
+        <path class="perm" d="M720 197 C840 197 880 230 880 268" marker-end="url(#a1p)"/>
+        <path class="perm" d="M720 190 C985 190 985 400 940 418" marker-end="url(#a1p)"/>
+        <text class="ts" x="800" y="186" fill="#c2255c" style="font-weight:700">역할 권한: S3 · CloudWatch</text>
+      </svg>
+      <p class="small muted">초록 화살표 = AWS 서비스 호출, 분홍 점선 = IAM 역할이 부여하는 권한(액세스 키를 서버에 두지 않음).
+        운영자가 받는 백업 다운로드 링크(presigned URL)는 브라우저가 S3에서 직접 내려받습니다.</p>
+    </section>
+
+    <section class="card">
+      <h2>2. 확장 계획 — 여러 푸드트럭</h2>
+      <svg class="diagram" viewBox="0 0 1000 600" role="img"
+           aria-label="확장 구성: 사용자가 ALB를 거쳐 두 가용 영역의 Auto Scaling Group(EC2 또는 ECS Fargate)으로 연결되고 RDS PostgreSQL Multi-AZ를 사용. 메뉴 이미지는 S3와 CloudFront, 로그·지표는 CloudWatch, 컨테이너 이미지는 ECR">
+        <defs>
+          <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#343a40"/></marker>
+          <marker id="a2g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#2b8a3e"/></marker>
+        </defs>
+
+        <!-- 사용자 / CDN -->
+        <rect class="box" x="15" y="250" width="150" height="80" rx="10"/>
+        <text class="tb" x="90" y="278" text-anchor="middle">📱📟 여러 트럭의</text>
+        <text class="tb" x="90" y="298" text-anchor="middle">손님 · 운영자</text>
+        <text class="ts" x="90" y="317" text-anchor="middle">truck_id 별 화면</text>
+
+        <rect class="svc" x="15" y="70" width="150" height="70" rx="10"/>
+        <text class="tb" x="90" y="98" text-anchor="middle">CloudFront</text>
+        <text class="ts" x="90" y="118" text-anchor="middle">메뉴 이미지 CDN</text>
+        <path class="arrow" d="M90 248 L90 142" marker-end="url(#a2)"/>
+        <text class="ts" x="96" y="200">이미지</text>
+
+        <!-- 리전 -->
+        <rect class="region" x="190" y="15" width="795" height="570" rx="14"/>
+        <text class="lbl" x="205" y="38" fill="#e67700">AWS 리전</text>
+        <rect class="vpc" x="205" y="50" width="560" height="520" rx="12"/>
+        <text class="lbl" x="219" y="71" fill="#1971c2">VPC (퍼블릭 · 프라이빗 서브넷, 2개 AZ)</text>
+
+        <!-- ALB -->
+        <rect class="ctr" x="220" y="250" width="110" height="80" rx="10"/>
+        <text class="tb" x="275" y="280" text-anchor="middle">ALB</text>
+        <text class="ts" x="275" y="299" text-anchor="middle">HTTPS · 헬스체크</text>
+        <text class="ts" x="275" y="315" text-anchor="middle">/api/health</text>
+        <path class="arrow" d="M165 290 L218 290" marker-end="url(#a2)"/>
+
+        <!-- AZ -->
+        <rect class="az" x="350" y="85" width="190" height="470" rx="10"/>
+        <text class="lbl" x="362" y="105" fill="#495057">가용 영역 A</text>
+        <rect class="az" x="560" y="85" width="190" height="470" rx="10"/>
+        <text class="lbl" x="572" y="105" fill="#495057">가용 영역 C</text>
+
+        <!-- ASG -->
+        <rect class="asg" x="360" y="118" width="380" height="190" rx="10"/>
+        <text class="tb" x="550" y="140" text-anchor="middle">Auto Scaling Group</text>
+        <text class="ts" x="550" y="158" text-anchor="middle">EC2 또는 ECS Fargate 태스크 (CPU 기준 확장)</text>
+        <rect class="ctr" x="375" y="178" width="150" height="110" rx="8"/>
+        <text class="tb" x="450" y="205" text-anchor="middle">nginx + api</text>
+        <text class="ts" x="450" y="225" text-anchor="middle">컨테이너</text>
+        <text class="ts" x="450" y="245" text-anchor="middle">무상태(stateless)</text>
+        <rect class="ctr" x="585" y="178" width="150" height="110" rx="8"/>
+        <text class="tb" x="660" y="205" text-anchor="middle">nginx + api</text>
+        <text class="ts" x="660" y="225" text-anchor="middle">컨테이너</text>
+        <text class="ts" x="660" y="245" text-anchor="middle">무상태(stateless)</text>
+        <path class="arrow" d="M330 280 L373 250" marker-end="url(#a2)"/>
+        <path class="arrow" d="M330 300 C460 330 520 310 583 270" marker-end="url(#a2)"/>
+
+        <!-- RDS -->
+        <rect class="data" x="375" y="380" width="150" height="90" rx="8"/>
+        <text class="tb" x="450" y="408" text-anchor="middle">RDS PostgreSQL</text>
+        <text class="ts" x="450" y="428" text-anchor="middle">Primary</text>
+        <text class="ts" x="450" y="448" text-anchor="middle">truck_id 로 데이터 분리</text>
+        <rect class="data" x="585" y="380" width="150" height="90" rx="8"/>
+        <text class="tb" x="660" y="408" text-anchor="middle">RDS Standby</text>
+        <text class="ts" x="660" y="428" text-anchor="middle">Multi-AZ 동기 복제</text>
+        <text class="ts" x="660" y="448" text-anchor="middle">장애 시 자동 전환</text>
+        <path class="arrow" d="M450 288 L450 378" marker-end="url(#a2)"/>
+        <path class="arrow" d="M660 288 C660 340 500 340 470 378" marker-end="url(#a2)"/>
+        <path class="dash" d="M525 425 L583 425" marker-end="url(#a2)"/>
+        <text class="ts" x="400" y="500">프라이빗 서브넷 (인터넷에서 직접 접근 불가)</text>
+
+        <!-- 리전 서비스 -->
+        <rect class="svc" x="785" y="70" width="185" height="70" rx="10"/>
+        <text class="tb" x="877" y="98" text-anchor="middle">S3</text>
+        <text class="ts" x="877" y="118" text-anchor="middle">메뉴 이미지 · 일일 백업</text>
+        <path class="arrow-aws" d="M165 95 C190 60 760 50 783 95" marker-end="url(#a2g)"/>
+        <text class="ts" x="560" y="48" fill="#2b8a3e">원본(OAC)</text>
+
+        <rect class="svc" x="785" y="200" width="185" height="70" rx="10"/>
+        <text class="tb" x="877" y="228" text-anchor="middle">ECR</text>
+        <text class="ts" x="877" y="248" text-anchor="middle">api 컨테이너 이미지</text>
+        <path class="dash" d="M783 235 L742 235" marker-end="url(#a2)"/>
+        <text class="ts" x="748" y="226">pull</text>
+
+        <rect class="svc" x="785" y="330" width="185" height="70" rx="10"/>
+        <text class="tb" x="877" y="358" text-anchor="middle">CloudWatch</text>
+        <text class="ts" x="877" y="378" text-anchor="middle">로그 · 지표 · 알람</text>
+        <path class="arrow-aws" d="M742 280 L783 350" marker-end="url(#a2g)"/>
+
+        <rect class="iam" x="785" y="460" width="185" height="70" rx="10"/>
+        <text class="tb" x="877" y="488" text-anchor="middle" fill="#a61e4d">IAM 역할</text>
+        <text class="ts" x="877" y="508" text-anchor="middle">태스크/인스턴스별 최소 권한</text>
+      </svg>
+    </section>
+
+    <section class="card">
+      <h2>구성 요소 역할</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>구성 요소</th><th>단계</th><th>역할</th></tr></thead>
+          <tbody>
+            <tr><td>손님 휴대폰</td><td>현재</td><td>모바일 웹으로 메뉴 선택·주문, 주문 번호로 준비 상태 확인</td></tr>
+            <tr><td>운영자 태블릿</td><td>현재</td><td>PIN 입력 후 현장 주문 접수, 결제 확인, 조리 상태 변경, 품절·내역·백업 관리</td></tr>
+            <tr><td>VPC · 퍼블릭 서브넷 · IGW</td><td>현재</td><td>EC2가 위치하는 격리된 네트워크와 인터넷 출입구</td></tr>
+            <tr><td>보안 그룹</td><td>현재</td><td>인바운드 80(HTTP)은 전체 허용, 22(SSH)는 내 IP만 허용하는 방화벽</td></tr>
+            <tr><td>EC2 (Ubuntu)</td><td>현재</td><td>Docker Compose로 세 컨테이너를 실행하는 서버</td></tr>
+            <tr><td>nginx</td><td>현재</td><td>HTML/CSS/JS 정적 파일 제공, /api/ 요청을 api:5000으로 전달(리버스 프록시)</td></tr>
+            <tr><td>api (Flask + gunicorn)</td><td>현재</td><td>주문·품절·상태 규칙을 검증하고 DB에 SQL로 저장, S3 백업</td></tr>
+            <tr><td>postgres + pgdata 볼륨</td><td>현재</td><td>메뉴·주문 저장. 이름 있는 볼륨이라 재시작·재부팅 후에도 데이터 유지</td></tr>
+            <tr><td>IAM 역할</td><td>현재</td><td>EC2에 연결되어 S3 업로드와 CloudWatch Logs 전송 권한을 임시 자격 증명으로 제공(키 저장 없음)</td></tr>
+            <tr><td>S3 버킷</td><td>현재</td><td>영업 종료 시 일일 주문 내역 CSV·JSON 백업 보관, presigned URL로 10분간 다운로드</td></tr>
+            <tr><td>CloudWatch Logs</td><td>현재</td><td>nginx·api 컨테이너 로그를 /foodtruck 로그 그룹에 모아 서버 밖에서 조회</td></tr>
+            <tr><td>ALB</td><td>확장</td><td>여러 서버로 요청 분산, 헬스체크 실패 서버 제외, HTTPS 종료</td></tr>
+            <tr><td>Auto Scaling Group / ECS Fargate</td><td>확장</td><td>트래픽에 따라 api 서버(태스크) 수를 자동으로 늘리고 줄임, 여러 AZ에 분산</td></tr>
+            <tr><td>RDS PostgreSQL (Multi-AZ)</td><td>확장</td><td>관리형 DB. 자동 백업·스탠바이 자동 전환으로 단일 서버 DB의 장애 위험 제거</td></tr>
+            <tr><td>S3 + CloudFront</td><td>확장</td><td>메뉴 이미지를 S3에 저장하고 CloudFront로 가까운 엣지에서 빠르게 제공</td></tr>
+            <tr><td>ECR</td><td>확장</td><td>빌드한 api 컨테이너 이미지 저장소, 서버들이 같은 이미지를 받아 실행</td></tr>
+            <tr><td>CloudWatch</td><td>확장</td><td>전체 서버의 로그·지표 수집, 오류율·CPU 알람과 오토스케일링 기준</td></tr>
+            <tr><td>truck_id (멀티테넌시)</td><td>확장</td><td>모든 테이블에 트럭 ID를 두어 한 DB에서 트럭별 메뉴·주문·주문 번호를 분리</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

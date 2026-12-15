@@ -1,0 +1,373 @@
+// 운영자 화면
+const $ = (id) => document.getElementById(id);
+const PIN_KEY = "foodtruck_admin_pin";
+let pin = sessionStorage.getItem(PIN_KEY) || "";
+let menus = [];
+let s3 = { enabled: false };
+const onsiteCart = {}; // menu_id -> qty
+let filter = "active";
+let pollTimer = null;
+let busy = false;
+
+// ---------------------------------------------------------------- 인증
+function adminApi(path, opts = {}) {
+  return api(path, { ...opts, headers: { ...(opts.headers || {}), "X-Admin-Pin": pin } }).catch((e) => {
+    if (e.status === 401) lock("PIN이 올바르지 않거나 변경되었습니다. 다시 입력해 주세요.");
+    throw e;
+  });
+}
+
+function lock(message) {
+  pin = "";
+  sessionStorage.removeItem(PIN_KEY);
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+  $("app").classList.add("hidden");
+  $("logout").classList.add("hidden");
+  $("pin-screen").classList.remove("hidden");
+  if (message) showAlert($("pin-msg"), "error", message);
+  $("pin").value = "";
+  $("pin").focus();
+}
+
+async function unlock() {
+  const info = await adminApi("/api/admin/ping");
+  s3 = { enabled: info.s3_enabled, bucket: info.s3_bucket };
+  sessionStorage.setItem(PIN_KEY, pin);
+  $("pin-screen").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("logout").classList.remove("hidden");
+  hideAlert($("pin-msg"));
+  renderS3State();
+  await loadMenus();
+  await loadOrders();
+  pollTimer = setInterval(loadOrders, 5000);
+}
+
+$("pin-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  pin = $("pin").value.trim();
+  try { await unlock(); } catch (e) { if (e.status !== 401) showAlert($("pin-msg"), "error", e.message); }
+});
+$("logout").addEventListener("click", (ev) => { ev.preventDefault(); lock(); });
+
+// ---------------------------------------------------------------- 탭
+document.querySelectorAll(".tabs[role=tablist] button").forEach((b) => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll(".tabs[role=tablist] button").forEach((x) => x.classList.toggle("active", x === b));
+    for (const t of ["orders", "menus", "history"]) $(`tab-${t}`).classList.toggle("hidden", t !== b.dataset.tab);
+    hideAlert($("msg"));
+    if (b.dataset.tab === "menus") loadMenus();
+    if (b.dataset.tab === "history") { loadHistory(); loadBackups(); }
+  });
+});
+
+function flash(type, text) {
+  showAlert($("msg"), type, text);
+  clearTimeout(flash.t);
+  flash.t = setTimeout(() => hideAlert($("msg")), 4000);
+}
+
+// ---------------------------------------------------------------- 메뉴
+async function loadMenus() {
+  const data = await adminApi("/api/admin/menus");
+  menus = data.menus;
+  for (const m of menus) if (m.sold_out) delete onsiteCart[m.id];
+  renderQuickMenu();
+  renderMenuAdmin();
+}
+
+function renderQuickMenu() {
+  $("quick-menu").innerHTML = menus.map((m) => `
+    <button class="btn" data-id="${m.id}" ${m.sold_out ? "disabled" : ""}>
+      ${esc(m.name)}<span class="p">${m.sold_out ? "품절" : won(m.price)}</span>
+    </button>`).join("");
+  renderOnsiteCart();
+}
+
+function renderOnsiteCart() {
+  const lines = menus.filter((m) => onsiteCart[m.id]);
+  $("onsite-cart").innerHTML = lines.length
+    ? lines.map((m) => `
+      <div class="cart-line">
+        <span class="name">${esc(m.name)}</span>
+        <div class="qty">
+          <button data-id="${m.id}" data-d="-1" aria-label="빼기">−</button>
+          <span class="n">${onsiteCart[m.id]}</span>
+          <button data-id="${m.id}" data-d="1" aria-label="더하기" ${onsiteCart[m.id] >= 10 ? "disabled" : ""}>+</button>
+        </div>
+        <span style="min-width:70px;text-align:right">${won(m.price * onsiteCart[m.id])}</span>
+      </div>`).join("")
+    : '<p class="muted small">메뉴 버튼을 눌러 담으세요.</p>';
+  const total = lines.reduce((s, m) => s + m.price * onsiteCart[m.id], 0);
+  $("onsite-total").textContent = won(total);
+  $("onsite-submit").disabled = lines.length === 0;
+}
+
+function changeOnsite(id, d) {
+  const next = Math.min(10, Math.max(0, (onsiteCart[id] || 0) + d));
+  if (next === 0) delete onsiteCart[id]; else onsiteCart[id] = next;
+  $("onsite-result").classList.add("hidden");
+  renderOnsiteCart();
+}
+
+$("quick-menu").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-id]");
+  if (b) changeOnsite(Number(b.dataset.id), 1);
+});
+$("onsite-cart").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-id]");
+  if (b) changeOnsite(Number(b.dataset.id), Number(b.dataset.d));
+});
+
+$("onsite-submit").addEventListener("click", async () => {
+  const items = Object.entries(onsiteCart).map(([id, qty]) => ({ menu_id: Number(id), qty }));
+  if (!items.length) return;
+  $("onsite-submit").disabled = true;
+  try {
+    const { order } = await adminApi("/api/admin/orders", {
+      method: "POST",
+      body: {
+        items,
+        payment_method: document.querySelector('input[name="onsite-pay"]:checked').value,
+        paid: $("onsite-paid").checked,
+      },
+    });
+    for (const k of Object.keys(onsiteCart)) delete onsiteCart[k];
+    $("onsite-paid").checked = false;
+    $("onsite-no").textContent = order.order_no;
+    $("onsite-result").classList.remove("hidden");
+    renderOnsiteCart();
+    await loadOrders();
+  } catch (e) {
+    flash("error", e.message);
+    if (e.status === 409) await loadMenus();
+    renderOnsiteCart();
+  }
+});
+
+function renderMenuAdmin() {
+  $("menu-admin").innerHTML = menus.map((m) => `
+    <div class="m">
+      <div><b>${esc(m.name)}</b> <span class="muted">${won(m.price)}</span>
+        ${m.sold_out ? '<span class="soldout-tag">품절</span>' : ""}</div>
+      <div class="row">
+        <input type="url" id="img-${m.id}" value="${esc(m.image_url || "")}" placeholder="https://버킷.s3.리전.amazonaws.com/menu/..." style="flex:1">
+        <button class="btn sm" data-act="img" data-id="${m.id}">이미지 저장</button>
+      </div>
+      <button class="btn ${m.sold_out ? "ok" : "danger"}" data-act="sold" data-id="${m.id}" data-v="${!m.sold_out}">
+        ${m.sold_out ? "판매 재개" : "품절 처리"}
+      </button>
+    </div>`).join("");
+}
+
+$("menu-admin").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-act]");
+  if (!b) return;
+  const id = Number(b.dataset.id);
+  const body = b.dataset.act === "sold"
+    ? { sold_out: b.dataset.v === "true" }
+    : { image_url: $(`img-${id}`).value.trim() };
+  b.disabled = true;
+  try {
+    const { menu } = await adminApi(`/api/admin/menus/${id}`, { method: "PATCH", body });
+    flash("success", b.dataset.act === "sold"
+      ? `${menu.name}: ${menu.sold_out ? "품절 처리" : "판매 재개"}`
+      : `${menu.name}: 이미지 ${menu.image_url ? "저장" : "삭제"}`);
+    await loadMenus();
+  } catch (e) {
+    flash("error", e.message);
+    b.disabled = false;
+  }
+});
+
+// ---------------------------------------------------------------- 주문 목록
+async function loadOrders() {
+  if (busy) return;
+  try {
+    const data = await adminApi(`/api/admin/orders?filter=${filter}`);
+    renderOrders(data.orders);
+    $("last-refresh").textContent = new Date().toLocaleTimeString("ko-KR");
+  } catch (e) {
+    if (e.status !== 401) flash("error", e.message);
+  }
+}
+
+function orderActions(o) {
+  const btns = [];
+  const live = o.status === "RECEIVED" || o.status === "COOKING";
+  if (o.payment_status === "UNPAID" && o.status !== "CANCELED") {
+    btns.push(`<button class="btn ok sm" data-act="pay" data-id="${o.id}">결제 확인 (${LABEL.method[o.payment_method]})</button>`);
+  }
+  if (o.status === "RECEIVED") {
+    const unpaid = o.payment_status !== "PAID";
+    btns.push(`<button class="btn primary sm" data-act="status" data-to="COOKING" data-id="${o.id}" ${unpaid ? "disabled" : ""}>조리 시작</button>`);
+    if (unpaid) btns.push('<span class="hint">결제 확인 후 조리 가능</span>');
+  }
+  if (o.status === "COOKING") {
+    btns.push(`<button class="btn primary sm" data-act="status" data-to="DONE" data-id="${o.id}">완료 (픽업 호출)</button>`);
+  }
+  if (live) {
+    btns.push(`<button class="btn danger sm" data-act="status" data-to="CANCELED" data-id="${o.id}" data-no="${o.order_no}">취소</button>`);
+  }
+  return btns.join("");
+}
+
+function renderOrders(orders) {
+  $("order-count").textContent = `(${orders.length}건)`;
+  if (!orders.length) {
+    $("orders").innerHTML = '<p class="muted">표시할 주문이 없습니다.</p>';
+    return;
+  }
+  $("orders").innerHTML = orders.map((o) => {
+    const attention = o.payment_status === "PAID" && (o.status === "RECEIVED" || o.status === "COOKING");
+    return `
+      <article class="order st-${o.status} ${attention ? "attention" : ""}">
+        <div class="order-head">
+          <span class="order-no">#${o.order_no}</span>
+          <span class="badge ${o.channel === "ONSITE" ? "onsite" : "mobile"}">${LABEL.channel[o.channel]}</span>
+          <span class="badge ${o.payment_status === "PAID" ? "paid" : "unpaid"}">${LABEL.pay[o.payment_status]} · ${LABEL.method[o.payment_method]}</span>
+          <span class="badge st-${o.status}">${LABEL.status[o.status]}</span>
+          <span class="spacer"></span>
+          <span class="muted small">${o.created_at.slice(11, 16)}</span>
+        </div>
+        <div class="order-items">${esc(itemsText(o.items))} · <b>${won(o.total)}</b></div>
+        ${o.customer_note ? `<div class="small">📝 ${esc(o.customer_note)}</div>` : ""}
+        <div class="order-actions">${orderActions(o)}</div>
+      </article>`;
+  }).join("");
+}
+
+$("filters").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-f]");
+  if (!b) return;
+  filter = b.dataset.f;
+  document.querySelectorAll("#filters button").forEach((x) => x.classList.toggle("active", x === b));
+  loadOrders();
+});
+
+$("orders").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-act]");
+  if (!b) return;
+  if (b.dataset.to === "CANCELED" && !confirm(`#${b.dataset.no} 주문을 취소할까요? (결제된 주문이면 POS에서 환불 처리)`)) return;
+  b.disabled = true;
+  busy = true;
+  try {
+    if (b.dataset.act === "pay") {
+      await adminApi(`/api/admin/orders/${b.dataset.id}/pay`, { method: "POST" });
+    } else {
+      await adminApi(`/api/admin/orders/${b.dataset.id}/status`, { method: "POST", body: { status: b.dataset.to } });
+    }
+  } catch (e) {
+    flash("error", e.message);
+  } finally {
+    busy = false;
+    loadOrders();
+  }
+});
+
+// ---------------------------------------------------------------- 내역 · S3
+$("h-date").value = todayKST();
+$("h-load").addEventListener("click", loadHistory);
+$("h-date").addEventListener("change", loadHistory);
+
+async function loadHistory() {
+  const d = $("h-date").value || todayKST();
+  try {
+    const data = await adminApi(`/api/admin/history?date=${d}`);
+    const s = data.summary;
+    $("h-label").textContent = `· ${data.date}`;
+    const stat = (k, v) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+    $("h-stats").innerHTML = [
+      stat("총 주문", `${s.total_orders}건`),
+      stat("결제 완료 매출", won(s.paid_sales)),
+      stat("상태별", Object.entries(s.by_status).map(([k, v]) => `${LABEL.status[k]} ${v}`).join(" · ")),
+      stat("채널별", Object.entries(s.by_channel).map(([k, v]) => `${LABEL.channel[k]} ${v}`).join(" · ")),
+    ].join("");
+    $("h-stats").querySelectorAll(".stat:nth-child(n+3) .v").forEach((el) => (el.style.fontSize = "1rem"));
+    $("h-rows").innerHTML = data.orders.length
+      ? data.orders.map((o) => `
+        <tr>
+          <td><b>${o.order_no}</b></td>
+          <td>${o.created_at.slice(11)}</td>
+          <td><span class="badge ${o.channel === "ONSITE" ? "onsite" : "mobile"}">${LABEL.channel[o.channel]}</span></td>
+          <td>${esc(itemsText(o.items))}</td>
+          <td>${won(o.total)}</td>
+          <td>${LABEL.method[o.payment_method]}</td>
+          <td><span class="badge ${o.payment_status === "PAID" ? "paid" : "unpaid"}">${LABEL.pay[o.payment_status]}</span></td>
+          <td><span class="badge st-${o.status}">${LABEL.status[o.status]}</span></td>
+          <td>${esc(o.customer_note || "")}</td>
+        </tr>`).join("")
+      : '<tr><td colspan="9" class="muted">해당 날짜의 주문이 없습니다.</td></tr>';
+  } catch (e) {
+    flash("error", e.message);
+  }
+}
+
+$("h-csv").addEventListener("click", async () => {
+  const d = $("h-date").value || todayKST();
+  try {
+    const res = await fetch(`/api/admin/history.csv?date=${d}`, { headers: { "X-Admin-Pin": pin } });
+    if (res.status === 401) return lock("PIN을 다시 입력해 주세요.");
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "CSV 생성 실패");
+    const url = URL.createObjectURL(await res.blob());
+    const a = Object.assign(document.createElement("a"), { href: url, download: `orders-${d}.csv` });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (e) {
+    flash("error", e.message);
+  }
+});
+
+function renderS3State() {
+  $("s3-state").textContent = s3.enabled ? `S3: ${s3.bucket}` : "S3 미설정";
+  $("s3-state").className = `badge ${s3.enabled ? "paid" : "unpaid"}`;
+  $("h-backup").disabled = !s3.enabled;
+  $("b-load").disabled = !s3.enabled;
+}
+
+$("h-backup").addEventListener("click", async () => {
+  const d = $("h-date").value || todayKST();
+  if (!confirm(`${d} 주문 내역을 S3에 백업할까요? (같은 날짜 파일은 덮어씁니다)`)) return;
+  $("h-backup").disabled = true;
+  try {
+    const r = await adminApi("/api/admin/backup", { method: "POST", body: { date: d } });
+    $("backup-msg").className = "alert success";
+    $("backup-msg").innerHTML = `백업 완료 (${r.total_orders}건)<br>` +
+      r.files.map((f) => `<code>${esc(f.uri)}</code> (${f.size.toLocaleString()} B)`).join("<br>");
+    loadBackups();
+  } catch (e) {
+    showAlert($("backup-msg"), "error", e.message);
+  } finally {
+    $("h-backup").disabled = !s3.enabled;
+  }
+});
+
+$("b-load").addEventListener("click", loadBackups);
+
+async function loadBackups() {
+  if (!s3.enabled) {
+    $("b-list").innerHTML = '<p class="muted">S3 미설정 — .env 의 AWS_REGION, S3_BUCKET 을 설정하고 EC2에 IAM 역할을 연결하면 사용할 수 있습니다.</p>';
+    return;
+  }
+  $("b-list").innerHTML = '<p class="muted">불러오는 중…</p>';
+  try {
+    const data = await adminApi("/api/admin/backups");
+    $("b-list").innerHTML = data.backups.length
+      ? `<div class="table-wrap"><table>
+          <thead><tr><th>키 (s3://${esc(data.bucket)}/)</th><th>크기</th><th>수정 시각</th><th></th></tr></thead>
+          <tbody>${data.backups.map((b) => `
+            <tr><td><code>${esc(b.key)}</code></td><td>${b.size.toLocaleString()} B</td>
+            <td>${esc(b.last_modified)}</td>
+            <td><a class="btn sm" href="${esc(b.url)}" target="_blank" rel="noopener">다운로드</a></td></tr>`).join("")}
+          </tbody></table></div>`
+      : '<p class="muted">아직 백업이 없습니다.</p>';
+  } catch (e) {
+    $("b-list").innerHTML = `<div class="alert error">${esc(e.message)}</div>`;
+  }
+}
+
+// ---------------------------------------------------------------- 시작
+if (pin) unlock().catch(() => {});

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>주문 상태 · 푸드트럭</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">🚚 푸드트럭</div>
+    <nav>
+      <a href="/">주문하기</a>
+      <a href="/status.html" class="active">주문 상태</a>
+      <a href="/architecture.html">구성도</a>
+    </nav>
+  </header>
+
+  <main style="max-width:560px">
+    <form id="lookup" class="card row">
+      <label for="no" class="small muted" style="width:100%">주문 번호로 조회 (오늘 주문)</label>
+      <input id="no" type="number" min="1" inputmode="numeric" placeholder="예: 12" style="flex:1" required>
+      <button class="btn primary">조회</button>
+    </form>
+
+    <div id="msg" class="alert hidden" role="alert"></div>
+
+    <section id="result" class="card hidden" aria-live="polite">
+      <div class="big-no">
+        <div class="label">주문 번호</div>
+        <div class="no" id="r-no">-</div>
+      </div>
+      <div class="big-status" id="r-status">-</div>
+      <div class="steps" id="steps">
+        <div class="step" data-s="RECEIVED"><div class="dot">1</div>접수</div>
+        <div class="step" data-s="COOKING"><div class="dot">2</div>조리 중</div>
+        <div class="step" data-s="DONE"><div class="dot">3</div>완료</div>
+      </div>
+      <div class="pickup hidden" id="pickup">🎉 픽업해 주세요!</div>
+      <p class="pos-note hidden" id="r-unpaid"></p>
+      <p class="small"><span id="r-items"></span></p>
+      <p class="small muted">5초마다 자동으로 새로고침됩니다 · 마지막 확인 <span id="r-time">-</span></p>
+    </section>
+  </main>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/status.js"></script>
+</body>
+</html>
