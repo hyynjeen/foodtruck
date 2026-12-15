@@ -1,6 +1,7 @@
 // 손님 주문 화면 (휴대폰에서는 앱처럼: 하단 탭 + 장바구니 바)
 const MAX_QTY = 10;
 let menus = [];
+let full = false; // 진행 중 주문이 상한(25건)에 도달하면 주문 불가
 const cart = {}; // menu_id -> qty
 
 const $ = (id) => document.getElementById(id);
@@ -53,18 +54,33 @@ function updateTotal() {
     count += q;
   }
   $("total").textContent = won(total);
-  $("submit").disabled = count === 0;
-  $("submit").textContent = count ? `${count}개 주문하기 · ${won(total)}` : "메뉴를 담아 주세요";
+  $("submit").disabled = count === 0 || full;
+  $("submit").textContent = full ? "지금은 주문을 받지 않아요"
+    : count ? `${count}개 주문하기 · ${won(total)}` : "메뉴를 담아 주세요";
+  $("cb-submit").disabled = full;
+  $("cb-submit").textContent = full ? "주문 마감" : "주문하기";
   // 휴대폰 하단 장바구니 바
   $("cartbar").classList.toggle("hidden", count === 0);
   $("cb-count").textContent = `${count}개`;
   $("cb-total").textContent = won(total);
 }
 
+// 주문 상한 안내: 진행 중 주문이 max 이상이면 배너 + 주문 버튼 비활성
+function renderCapacity(cap) {
+  full = !!cap && !cap.open;
+  $("busy").classList.toggle("hidden", !full);
+  if (full) {
+    $("busy").innerHTML =
+      `<b>⏳ 지금은 주문이 많아 잠시 주문을 받지 않아요</b><br>` +
+      `<span class="small">진행 중인 주문 ${cap.active}건 / 최대 ${cap.max}건 · 주문이 줄어들면 자동으로 다시 열려요</span>`;
+  }
+}
+
 async function loadMenus() {
   try {
     const data = await api("/api/menus");
     menus = data.menus;
+    renderCapacity(data.capacity);
     // 품절된 메뉴는 장바구니에서 제거
     for (const m of menus) if (m.sold_out && cart[m.id]) delete cart[m.id];
     renderMenus();
@@ -86,6 +102,7 @@ $("menu").addEventListener("click", (ev) => {
 
 // 장바구니 바: 결제 수단을 아직 안 보고 왔으면 결제 영역으로 이동, 본 뒤에는 바로 주문
 $("cb-submit").addEventListener("click", () => {
+  if (full) return;
   const pay = $("pay-card");
   const rect = pay.getBoundingClientRect();
   if (rect.top > window.innerHeight - 120) {
@@ -165,4 +182,4 @@ $("again").addEventListener("click", () => {
 
 renderRecentBanner();
 loadMenus();
-setInterval(loadMenus, 15000); // 품절 상태 주기적 반영
+setInterval(loadMenus, 10000); // 품절·주문 마감 상태 주기적 반영

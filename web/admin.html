@@ -50,6 +50,7 @@
         <label class="row" style="margin-bottom:10px;font-weight:700">
           <input type="checkbox" id="onsite-paid" style="width:22px;height:22px"> POS 결제 확인 완료
         </label>
+        <div id="onsite-full" class="alert error hidden" style="margin-bottom:10px"></div>
         <button id="onsite-submit" class="btn primary block" disabled>현장 주문 접수</button>
         <div id="onsite-result" class="hidden big-no" style="padding:10px 0 0">
           <div class="label">접수된 주문 번호</div>
@@ -67,6 +68,7 @@
             <button data-f="all">전체</button>
           </div>
         </div>
+        <div id="cap-line" class="cap-line"></div>
         <p class="small muted" style="margin-top:0">
           <b>진행 중 = 조리 순서</b>: 조리 중 → <span class="badge onsite">현장 우선</span>(줄 선 손님) ·
           결제 후 15분 지난 앱 주문 → 나머지 앱 주문 (같은 그룹은 번호 순)<br>

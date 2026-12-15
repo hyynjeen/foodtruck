@@ -31,6 +31,8 @@ PRESIGN_SECONDS = 600
 # 현장 주문과 같은 우선순위로 올라가 계속 밀리지 않게 한다(기아 방지).
 PRIORITY_AGING_MIN = 15
 MAX_PRICE = 1_000_000
+# 동시에 진행 중(접수·조리 중)일 수 있는 주문 수 상한. 넘으면 새 주문을 409로 거절한다
+MAX_ACTIVE_ORDERS = 25
 
 DB_CONNINFO = make_conninfo(
     host=os.environ.get("DB_HOST", "db"),
@@ -231,6 +233,19 @@ def get_menu(conn, menu_id):
     return menu_row(row)
 
 
+def capacity(conn, business_date=None):
+    """오늘 진행 중 주문 수와 상한"""
+    n = conn.execute(
+        "SELECT count(*) AS n FROM orders WHERE truck_id = %s AND business_date = %s "
+        "AND status IN ('RECEIVED', 'COOKING')",
+        (TRUCK_ID, business_date or today_kst())).fetchone()["n"]
+    return {"active": n, "max": MAX_ACTIVE_ORDERS, "open": n < MAX_ACTIVE_ORDERS}
+
+
+FULL_MESSAGE = (f"지금은 진행 중인 주문이 {MAX_ACTIVE_ORDERS}건이라 주문을 잠시 받지 않습니다. "
+                "잠시 후 다시 시도해 주세요")
+
+
 def kitchen_sort(orders):
     """진행 중 주문의 조리 순서.
     1) 이미 조리 중인 주문
@@ -342,6 +357,9 @@ def create_order(payload, channel, mark_paid=False):
             "SELECT pg_advisory_xact_lock(%s, %s)",
             (TRUCK_ID, int(business_date.strftime("%Y%m%d"))),
         )
+        # 상한 검사도 같은 잠금 안에서 → 동시에 들어와도 25건을 넘지 않는다
+        if not capacity(conn, business_date)["open"]:
+            raise ApiError(409, FULL_MESSAGE)
         ids = sorted({m for m, _ in lines})
         menus = {
             r["id"]: r
@@ -512,7 +530,7 @@ def health():
 @app.get("/api/menus")
 def public_menus():
     with get_conn() as conn:
-        return jsonify(menus=list_menus(conn))
+        return jsonify(menus=list_menus(conn), capacity=capacity(conn))
 
 
 @app.post("/api/orders")
@@ -728,10 +746,11 @@ def admin_orders():
         raise ApiError(400, "filter 는 active, done, all 중 하나입니다")
     with get_conn() as conn:
         orders = load_orders(conn, today_kst(), statuses=statuses[flt])
+        cap = capacity(conn)
     if flt == "active":
         orders = kitchen_sort(orders)  # 조리 순서(현장 우선)대로 내려 준다
     return jsonify(date=today_kst().isoformat(), orders=orders,
-                   priority_aging_min=PRIORITY_AGING_MIN)
+                   priority_aging_min=PRIORITY_AGING_MIN, capacity=cap)
 
 
 @app.post("/api/admin/orders/<int:order_id>/status")

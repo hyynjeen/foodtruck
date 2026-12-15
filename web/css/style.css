@@ -325,3 +325,11 @@ th { background: #f8f9fa; white-space: nowrap; }
 .sheet-panel { background: #fff; width: 100%; max-width: 560px; max-height: 80vh; overflow: auto; border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 @media (min-width: 641px) { .sheet { align-items: center; } .sheet-panel { border-radius: 18px; } }
 #r-cancel { margin-top: 10px; }
+
+/* ---------- 주문 상한(25건) ---------- */
+.busy-banner { margin: 0 0 12px; padding: 14px; border-radius: 14px; background: #fff4e6; border: 1px solid #ffc078; color: #a33f00; text-align: center; line-height: 1.5; }
+.cap-line { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: #ebfbee; color: #2b8a3e; flex-wrap: wrap; }
+.cap-line.near { background: #fff9db; color: #8a5a00; }
+.cap-line.full { background: #fff5f5; color: var(--danger); }
+.cap-bar { flex: 1; min-width: 80px; height: 8px; border-radius: 4px; background: rgba(0,0,0,.08); overflow: hidden; }
+.cap-bar span { display: block; height: 100%; background: currentColor; }

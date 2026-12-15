@@ -8,6 +8,7 @@ const onsiteCart = {}; // menu_id -> qty
 let filter = "active";
 let pollTimer = null;
 let busy = false;
+let full = false; // 진행 중 주문 상한 도달
 
 // ---------------------------------------------------------------- 인증
 function adminApi(path, opts = {}) {
@@ -102,7 +103,7 @@ function renderOnsiteCart() {
     : '<p class="muted small">메뉴 버튼을 눌러 담으세요.</p>';
   const total = lines.reduce((s, m) => s + m.price * onsiteCart[m.id], 0);
   $("onsite-total").textContent = won(total);
-  $("onsite-submit").disabled = lines.length === 0;
+  $("onsite-submit").disabled = lines.length === 0 || full;
 }
 
 function changeOnsite(id, d) {
@@ -246,10 +247,26 @@ async function loadOrders() {
   try {
     const data = await adminApi(`/api/admin/orders?filter=${filter}`);
     renderOrders(data.orders);
+    renderCapacity(data.capacity);
     $("last-refresh").textContent = new Date().toLocaleTimeString("ko-KR");
   } catch (e) {
     if (e.status !== 401) flash("error", e.message);
   }
+}
+
+function renderCapacity(cap) {
+  if (!cap) return;
+  full = !cap.open;
+  const pct = Math.min(100, Math.round((cap.active / cap.max) * 100));
+  $("cap-line").className = `cap-line ${full ? "full" : cap.active >= cap.max - 5 ? "near" : ""}`;
+  $("cap-line").innerHTML = `<span>진행 중 <b>${cap.active}</b> / ${cap.max}건</span>
+    <span class="cap-bar"><span style="width:${pct}%"></span></span>
+    <span class="small">${full ? "주문 마감 · 새 주문(앱·현장) 불가" : cap.active >= cap.max - 5 ? "곧 마감" : "주문 받는 중"}</span>`;
+  $("onsite-full").classList.toggle("hidden", !full);
+  if (full) {
+    $("onsite-full").textContent = `진행 중인 주문이 ${cap.max}건이라 새 주문을 받을 수 없습니다. 완료·취소로 줄어들면 다시 열립니다.`;
+  }
+  renderOnsiteCart();
 }
 
 function orderActions(o) {
