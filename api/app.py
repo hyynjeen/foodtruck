@@ -443,8 +443,8 @@ def require_admin_pin():
             raise ApiError(401, "운영자 PIN이 올바르지 않습니다")
 
 
-@app.get("/api/admin/ping")
-def admin_ping():
+@app.get("/api/admin/config")
+def admin_config():
     return jsonify(ok=True, s3_enabled=S3_ENABLED, s3_bucket=S3_BUCKET or None,
                    aws_region=AWS_REGION or None)
 

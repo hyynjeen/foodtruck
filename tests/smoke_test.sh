@@ -71,9 +71,9 @@ fi
 echo "      시험 메뉴 id=$MENU_ID"
 
 # 운영자 PIN 확인
-req GET /api/admin/ping "" badpin
+req GET /api/admin/config "" badpin
 check "틀린 PIN → 401" 401
-req GET /api/admin/ping "" admin
+req GET /api/admin/config "" admin
 check "운영자 PIN 확인" 200 '"ok":true'
 S3_ON=0
 printf '%s' "$BODY" | grep -qF '"s3_enabled":true' && S3_ON=1

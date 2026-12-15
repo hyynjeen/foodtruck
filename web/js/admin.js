@@ -31,7 +31,7 @@ function lock(message) {
 }
 
 async function unlock() {
-  const info = await adminApi("/api/admin/ping");
+  const info = await adminApi("/api/admin/config");
   s3 = { enabled: info.s3_enabled, bucket: info.s3_bucket };
   sessionStorage.setItem(PIN_KEY, pin);
   $("pin-screen").classList.add("hidden");

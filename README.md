@@ -179,7 +179,7 @@ bash tests/smoke_test.sh http://<EC2-퍼블릭-IP>      # 내 PC에서 (ADMIN_PI
 | GET | `/api/menus` | 메뉴 목록 |
 | POST | `/api/orders` | 모바일 주문 `{"items":[{"menu_id":1,"qty":2}],"payment_method":"CARD","customer_note":""}` |
 | GET | `/api/orders/status?no=N` | 오늘 주문 상태 |
-| GET | `/api/admin/ping` | PIN 확인 + S3 설정 여부 |
+| GET | `/api/admin/config` | PIN 확인 + S3 설정 여부 |
 | GET/PATCH | `/api/admin/menus`, `/api/admin/menus/<id>` | 품절 `{"sold_out":true}`, 이미지 `{"image_url":"https://..."}` |
 | POST | `/api/admin/orders` | 현장 주문 (`"paid": true`로 결제 확인 동시 처리) |
 | GET | `/api/admin/orders?filter=active\|done\|all` | 오늘 주문 목록 |
@@ -243,18 +243,22 @@ docker volume ls | grep pgdata
 
 ## 접속이 끊길 때 (학교·회사망)
 
-일부 학교·기관 네트워크는 필터가 짧은 시간에 반복되는 요청을 막아, 이 서버 IP로 가는 연결(웹·SSH)이 1~2분씩 끊길 수 있습니다. 이때 화면에는 "서버에 연결할 수 없습니다"가 뜹니다. 2026-12-15에 같은 1분 동안 1초 간격으로 접속해 비교했습니다.
+### 증상
+학교망 PC에서 운영자 화면에 PIN을 넣으면 "서버에 연결할 수 없습니다"가 뜨고, 그 뒤 1~2분 동안 이 서버 IP로 가는 모든 연결(웹·SSH)이 끊겼습니다. 서버 자체는 정상이었습니다. 같은 1분 동안 EC2 자신이 퍼블릭 IP로 접속하면 60/60 성공했고, 학교망 PC는 17/60만 성공했습니다.
 
-| 접속 위치 | 성공 |
+### 원인
+요청을 하나씩 보내 보며 차단을 일으키는 요청을 찾았습니다(2026-12-15).
+
+| 요청 | 결과 |
 |---|---|
-| EC2 자신 → 퍼블릭 IP | 60 / 60 |
-| 학교망 PC → 퍼블릭 IP | 17 / 60 |
+| `/admin.html`, `/js/admin.js`, `X-Admin-Pin` 헤더 | 정상 |
+| `/api/admin/orders`, `/api/admin/history`, `/api/admin/backups` | 정상 |
+| `/api/admin/ping`, `/api/staff/ping` | **요청 즉시 서버 IP 전체가 30초 이상 차단** |
 
-서버가 아니라 네트워크 경로의 문제입니다. 다음 방법을 쓰세요.
+주소에 시스템 명령어 이름인 **`ping`**이 들어가면, 학교 보안 장비가 명령어 주입 공격으로 오인해 목적지 IP를 잠시 막는 것으로 판단했습니다. 운영자 화면은 PIN을 넣는 순간 이 주소를 호출했기 때문에 로그인할 때마다 차단이 걸렸습니다.
 
-- 휴대폰 데이터나 다른 네트워크에서 접속합니다.
-- 같은 버전을 로컬(`http://localhost`)에서 실행해 시연합니다.
-- 네트워크 관리자에게 서버 IP를 예외로 등록해 달라고 요청합니다.
+### 조치
+PIN 확인 API를 `/api/admin/ping`에서 **`/api/admin/config`**로 바꿨습니다(S3 설정도 함께 돌려주는 API라 이름도 내용에 맞습니다). 다른 API 경로에도 `ping`, `cmd`, `exec`처럼 명령어로 오인될 수 있는 단어를 쓰지 않습니다.
 
 ## 보안 메모 · 한계
 
