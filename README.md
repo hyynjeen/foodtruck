@@ -25,17 +25,20 @@ Docker Compose로 nginx + Flask API + PostgreSQL을 묶어 AWS EC2(Ubuntu)에 �
 
 ## 시스템 구성도
 
-자세한 그림은 `/architecture.html`에 있습니다(인라인 SVG).
+### 현재 구성
 
-```
-손님 휴대폰 ─┐                    AWS 리전 ─────────────────────────────────────────────
-             ├─ 인터넷 ─ IGW ─┐   VPC > 퍼블릭 서브넷 > 보안 그룹(80 전체, 22 내 IP)
-운영자 태블릿 ┘               │   ┌ EC2 Ubuntu (IAM 역할 연결) ─────────────────────┐
-                              └──▶│ nginx:80 ──/api/──▶ api:5000 ──▶ postgres:5432 │
-                                  │  정적 파일          Flask+gunicorn   └ 볼륨 pgdata │
-                                  └───────────────────────│──────────────────────────┘
-                                                          ├─▶ S3 버킷 (truck-1/날짜/orders.csv·json)
-                                     컨테이너 로그 awslogs ─▶ CloudWatch Logs (/foodtruck)
+![현재 구성: 손님 휴대폰·운영자 태블릿 → 인터넷 → IGW → EC2(nginx → api → postgres + pgdata). api는 IAM 역할로 S3에 백업, 로그는 CloudWatch Logs로 전송](web/img/architecture-current.png)
+
+### 확장 계획 (여러 푸드트럭)
+
+![확장 계획: ALB → 2개 AZ의 Auto Scaling Group(EC2 또는 ECS Fargate) → RDS PostgreSQL Multi-AZ, S3 + CloudFront, ECR, CloudWatch](web/img/architecture-scale.png)
+
+같은 그림을 서비스의 `/architecture.html`에서도 볼 수 있고, 페이지에서 PNG·SVG로 저장할 수 있습니다. 이미지 파일은 `web/img/architecture-*.png`와 `.svg`입니다.
+
+그림을 고칠 때는 `web/architecture.html`의 인라인 SVG를 수정한 뒤, 아래 명령으로 이미지 파일을 다시 만드세요. PNG는 Chrome 또는 Edge가 설치된 PC에서 만들어집니다.
+
+```bash
+bash tools/export_diagrams.sh
 ```
 
 | 구성 요소 | 역할 |
@@ -59,6 +62,8 @@ foodtruck/
 ├─ nginx/default.conf
 ├─ api/                  # Flask 앱 (app.py, Dockerfile, requirements.txt)
 ├─ web/                  # index.html, status.html, admin.html, architecture.html, css/, js/
+│  └─ img/               # menu/ 음식 사진(출처 CREDITS.md), architecture-*.png·svg 구성도
+├─ tools/export_diagrams.sh   # 구성도 인라인 SVG → 이미지 파일(SVG·PNG)
 └─ tests/smoke_test.sh
 ```
 
@@ -72,14 +77,14 @@ curl http://localhost/api/health   # {"db":"ok","status":"ok"}
 bash tests/smoke_test.sh http://localhost
 ```
 
-- 처음 시작할 때 api가 테이블을 만들고, 메뉴가 비어 있으면 떡볶이 4000, 순대 4000, 어묵 3000, 튀김세트 5000을 넣습니다.
+- 처음 시작할 때 api가 테이블을 만들고, 메뉴가 비어 있으면 떡볶이 4000, 순대 4000, 어묵 3000, 튀김세트 5000을 사진과 함께 넣습니다.
 - `S3_BUCKET`이 비어 있으면 S3 기능이 꺼지고, 운영자 내역 탭에 **"S3 미설정"**이 표시됩니다. 나머지 기능은 모두 동작합니다.
 - **학교·회사망에서 빌드 중 pip가 `CERTIFICATE_VERIFY_FAILED`로 실패하는 경우**: 그 네트워크가 HTTPS를 검사하고 있는 것입니다. 기관 루트 CA(PEM)를 `api/certs/*.crt`로 넣고 다시 빌드하세요. `*.crt`는 커밋되지 않으며, EC2에서는 필요 없습니다.
 
 ## AWS 콘솔 준비 (S3 · IAM · EC2)
 
 ### 1. S3 버킷 만들기
-1. S3 → 버킷 만들기. 이름 예: `foodtruck-backup-<학번>`(전 세계에서 고유해야 함). 리전은 EC2와 같게(예: `ap-northeast-2`).
+1. S3 → 버킷 만들기. 이름 예: `foodtruck-backup-<학번>`(전 세계에서 고유해야 함). 리전은 EC2와 같게 합니다(이 프로젝트의 EC2는 `ap-southeast-2` 시드니).
 2. **"모든 퍼블릭 액세스 차단"은 켠 상태로 유지**합니다. 다운로드는 presigned URL로만 합니다.
 3. 나머지는 기본값으로 생성합니다.
 
@@ -135,7 +140,7 @@ sudo usermod -aG docker ubuntu && newgrp docker
 # 코드 가져오기 (git clone 또는 내 PC에서 scp -i mykey.pem -r foodtruck ubuntu@<IP>:~)
 git clone <저장소 URL> foodtruck && cd foodtruck
 cp .env.example .env
-nano .env        # POSTGRES_PASSWORD, ADMIN_PIN 변경, AWS_REGION=ap-northeast-2, S3_BUCKET=foodtruck-backup-<학번>
+nano .env        # POSTGRES_PASSWORD, ADMIN_PIN 변경, AWS_REGION=ap-southeast-2, S3_BUCKET=foodtruck-backup-<학번>
 
 # AWS 연동(CloudWatch Logs 포함)으로 실행
 docker compose -f compose.yaml -f compose.aws.yaml up -d --build
@@ -163,7 +168,7 @@ bash tests/smoke_test.sh http://<EC2-퍼블릭-IP>      # 내 PC에서 (ADMIN_PI
 | 손님 상태 조회 | `/status.html?no=N`에서 오늘 주문의 상태를 큰 글씨와 진행 단계로 보여 주고 5초마다 갱신합니다. 완료되면 "픽업해 주세요", 없는 번호면 "주문을 찾을 수 없습니다"를 표시합니다. 주문 번호는 localStorage에 저장됩니다. |
 | 내역 | 날짜별 전체 주문 목록과 요약(총 주문 수, 상태별·채널별 건수, 결제 완료 매출)을 보여 주고 CSV(UTF-8 BOM)로 내려받을 수 있습니다. 결제 완료 매출에서 취소된 주문은 뺍니다. |
 | S3 백업 | "영업 종료 · S3 백업" 버튼은 선택한 날짜 내역을 `s3://버킷/truck-1/YYYY-MM-DD/orders.csv`와 `orders.json`으로 올립니다. "S3 백업 목록"에서 10분 유효한 presigned URL로 내려받을 수 있습니다. |
-| 메뉴 이미지 | 운영자가 메뉴별 `image_url`(S3 객체 URL 등 https 주소)을 넣거나 지울 수 있습니다. 비어 있으면 이미지 없이 표시합니다. |
+| 메뉴 사진 | 손님 화면은 메뉴를 사진 카드로 보여 줍니다(휴대폰 2열, 넓은 화면 4열). 품절 메뉴는 사진이 흑백이 되고 "품절"이 덮이며, 운영자 현장 주문 버튼에도 사진이 나옵니다. 사진 파일은 `web/img/menu/`에 두고 nginx가 제공합니다. 운영자는 메뉴 탭에서 `image_url`을 서버 경로(`/img/menu/파일.jpg`)나 https 주소로 바꾸거나 지울 수 있습니다. 비어 있으면 기본 아이콘을 표시합니다. 사진 출처는 손님 화면 하단과 `web/img/menu/CREDITS.md`에 있습니다. |
 | 운영자 보호 | `/api/admin/*`는 `X-Admin-Pin` 헤더가 `.env`의 `ADMIN_PIN`과 같아야 하며, 다르면 401입니다. PIN은 sessionStorage에 보관합니다. |
 
 ### API
@@ -186,7 +191,10 @@ bash tests/smoke_test.sh http://<EC2-퍼블릭-IP>      # 내 PC에서 (ADMIN_PI
 
 ## 시험 결과
 
-로컬 환경(Windows 11 + Docker Desktop 28.4, S3 미설정)에서 2026-12-15에 실행했습니다. `bash tests/smoke_test.sh http://localhost` 결과는 **PASS 24 / FAIL 0**입니다.
+2026-12-15에 두 환경에서 `bash tests/smoke_test.sh`를 실행했습니다.
+
+- 로컬(Windows 11 + Docker Desktop 28.4, S3 미설정): **PASS 24 / FAIL 0**
+- EC2(Ubuntu 26.04, t3.micro, ap-southeast-2, `compose.aws.yaml` 포함): **PASS 25 / FAIL 0** (S3 백업 시험 포함)
 
 | 기능 | 시험 | 기대 | 결과 |
 |---|---|---|---|
@@ -205,9 +213,11 @@ bash tests/smoke_test.sh http://<EC2-퍼블릭-IP>      # 내 PC에서 (ADMIN_PI
 | 내역 | 오늘 내역 · CSV | 200, CSV는 UTF-8 BOM | ✅ PASS |
 | 현장 주문 | `paid:true` 현장 주문 | 201, ONSITE · PAID | ✅ PASS (수동) |
 | 동시 주문 | 주문 20건 동시 전송 | 번호 2~21 중복 없음 | ✅ PASS (수동) |
-| 메뉴 이미지 | `javascript:` URL / https URL | 400 / 200 | ✅ PASS (수동) |
+| 메뉴 이미지 | `javascript:` URL / `/img/../` 경로 / https URL / `/img/menu/*.jpg` | 400 / 400 / 200 / 200 | ✅ PASS (수동) |
 | S3 미설정 | 백업 목록 / 백업 실행 | 200 `enabled:false` / 503 "S3 미설정" | ✅ PASS |
-| S3 백업 | 업로드 · 목록 · presigned URL | 201 / 200 | ⏭ 로컬 미실시 (EC2에서 S3_BUCKET 설정 시 smoke test가 자동 시험) |
+| S3 백업 | 업로드 · 목록 · presigned URL (EC2, 버킷 `foodtruck-backup-2124065`) | 201 / 200, `truck-1/날짜/orders.csv·json` 생성 | ✅ PASS (EC2) |
+| CloudWatch Logs | `compose.aws.yaml`로 실행 (EC2) | `/foodtruck` 그룹에 `api`·`nginx` 스트림 | ✅ PASS (EC2) |
+| S3 비공개 | 서명 없이 버킷 주소 접근 | 403 | ✅ PASS (EC2) |
 | 정적 페이지 | `/`, `/status.html`, `/admin.html`, `/architecture.html`, css, js | 200 | ✅ PASS |
 | 데이터 유지 | `docker compose restart` 후 | 주문 22건 그대로 | ✅ PASS |
 | 데이터 유지 | `docker compose down` → `up -d` 후 | 주문 22건 그대로 | ✅ PASS |

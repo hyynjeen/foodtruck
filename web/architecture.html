@@ -26,6 +26,7 @@
     .diagram .arrow-aws { stroke: #2b8a3e; stroke-width: 2; fill: none; }
     .diagram .perm { stroke: #c2255c; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
     .diagram .dash { stroke: #495057; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+    .diagram .halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
     td:first-child { white-space: nowrap; font-weight: 700; }
   </style>
 </head>
@@ -42,7 +43,7 @@
 
   <main>
     <section class="card">
-      <h2>1. 현재 구성 — 푸드트럭 1대, EC2 한 대에 Docker Compose</h2>
+      <div class="row"><h2 style="margin:0">1. 현재 구성 — 푸드트럭 1대, EC2 한 대에 Docker Compose</h2><span class="spacer"></span><a class="btn sm" href="/img/architecture-current.png" download>PNG 저장</a><a class="btn sm" href="/img/architecture-current.svg" download>SVG 저장</a></div>
       <svg class="diagram" viewBox="0 0 1000 600" role="img"
            aria-label="손님 휴대폰과 운영자 태블릿이 인터넷을 거쳐 AWS 리전 VPC 퍼블릭 서브넷의 EC2에 접속. EC2 안 Docker Compose의 nginx, api, postgres와 pgdata 볼륨. api는 IAM 역할로 S3에 백업하고 로그는 CloudWatch Logs로 전송">
         <defs>
@@ -70,7 +71,7 @@
 
         <!-- 리전 / VPC -->
         <rect class="region" x="305" y="15" width="680" height="570" rx="14"/>
-        <text class="lbl" x="320" y="38" fill="#e67700">AWS 리전 (예: ap-northeast-2 서울)</text>
+        <text class="lbl" x="320" y="38" fill="#e67700">AWS 리전 ap-southeast-2 (시드니)</text>
         <rect class="vpc" x="322" y="55" width="448" height="515" rx="12"/>
         <text class="lbl" x="336" y="76" fill="#1971c2">VPC</text>
 
@@ -107,7 +108,7 @@
         <text class="tb" x="674" y="414" text-anchor="middle">볼륨</text>
         <text class="ts" x="674" y="433" text-anchor="middle">pgdata</text>
 
-        <text class="ts" x="458" y="474">restart: unless-stopped · db healthcheck(pg_isready)</text>
+        <text class="ts" x="458" y="474">restart: unless-stopped · pg_isready 헬스체크</text>
         <text class="ts" x="458" y="494">재부팅·down/up 후에도 pgdata 유지</text>
         <text class="ts" x="458" y="514">(down -v 를 쓰면 삭제됨)</text>
 
@@ -117,34 +118,34 @@
         <path class="arrow" d="M608 418 L626 418" marker-end="url(#a1)"/>
 
         <!-- 리전 서비스 (VPC 밖) -->
-        <rect class="svc" x="790" y="270" width="180" height="84" rx="10"/>
-        <text class="tb" x="880" y="294" text-anchor="middle">🪣 S3 버킷</text>
-        <text class="ts" x="880" y="314" text-anchor="middle">일일 내역 백업</text>
-        <text class="ts" x="880" y="332" text-anchor="middle">truck-1/날짜/orders.csv·json</text>
-        <text class="ts" x="880" y="348" text-anchor="middle">퍼블릭 액세스 차단</text>
+        <rect class="svc" x="785" y="296" width="185" height="84" rx="10"/>
+        <text class="tb" x="877" y="320" text-anchor="middle">🪣 S3 버킷</text>
+        <text class="ts" x="877" y="340" text-anchor="middle">일일 내역 백업 (CSV · JSON)</text>
+        <text class="ts" x="877" y="357" text-anchor="middle">truck-1/날짜/orders.*</text>
+        <text class="ts" x="877" y="373" text-anchor="middle">퍼블릭 액세스 차단</text>
 
-        <rect class="svc" x="790" y="420" width="180" height="76" rx="10"/>
-        <text class="tb" x="880" y="444" text-anchor="middle">📈 CloudWatch Logs</text>
-        <text class="ts" x="880" y="464" text-anchor="middle">로그 그룹 /foodtruck</text>
-        <text class="ts" x="880" y="482" text-anchor="middle">스트림 nginx · api</text>
+        <rect class="svc" x="785" y="420" width="185" height="76" rx="10"/>
+        <text class="tb" x="877" y="444" text-anchor="middle">📈 CloudWatch Logs</text>
+        <text class="ts" x="877" y="464" text-anchor="middle">로그 그룹 /foodtruck</text>
+        <text class="ts" x="877" y="482" text-anchor="middle">스트림 nginx · api</text>
 
-        <!-- api → S3 -->
-        <path class="arrow-aws" d="M720 330 L788 316" marker-end="url(#a1g)"/>
-        <text class="ts" x="728" y="306" fill="#2b8a3e" style="font-weight:700">백업 업로드</text>
-        <!-- 컨테이너 로그 → CloudWatch -->
-        <path class="arrow-aws" d="M720 270 C760 270 750 450 788 452" marker-end="url(#a1g)"/>
-        <text class="ts" x="744" y="404" fill="#2b8a3e" style="font-weight:700">awslogs</text>
+        <!-- api → S3 (boto3 PutObject) -->
+        <path class="arrow-aws" d="M720 338 H783" marker-end="url(#a1g)"/>
+        <text class="ts halo" x="752" y="330" text-anchor="middle" fill="#2b8a3e" style="font-weight:700">백업</text>
+        <!-- Docker 데몬(awslogs) → CloudWatch Logs -->
+        <path class="arrow-aws" d="M734 458 H783" marker-end="url(#a1g)"/>
+        <text class="ts halo" x="759" y="450" text-anchor="middle" fill="#2b8a3e" style="font-weight:700">awslogs</text>
         <!-- IAM 역할 권한 -->
-        <path class="perm" d="M720 197 C840 197 880 230 880 268" marker-end="url(#a1p)"/>
-        <path class="perm" d="M720 190 C985 190 985 400 940 418" marker-end="url(#a1p)"/>
-        <text class="ts" x="800" y="186" fill="#c2255c" style="font-weight:700">역할 권한: S3 · CloudWatch</text>
+        <path class="perm" d="M720 197 H978 V330 H974" marker-end="url(#a1p)"/>
+        <path class="perm" d="M978 330 V458 H974" marker-end="url(#a1p)"/>
+        <text class="ts halo" x="850" y="190" text-anchor="middle" fill="#c2255c" style="font-weight:700">역할 권한: S3 · CloudWatch</text>
       </svg>
       <p class="small muted">초록 화살표 = AWS 서비스 호출, 분홍 점선 = IAM 역할이 부여하는 권한(액세스 키를 서버에 두지 않음).
         운영자가 받는 백업 다운로드 링크(presigned URL)는 브라우저가 S3에서 직접 내려받습니다.</p>
     </section>
 
     <section class="card">
-      <h2>2. 확장 계획 — 여러 푸드트럭</h2>
+      <div class="row"><h2 style="margin:0">2. 확장 계획 — 여러 푸드트럭</h2><span class="spacer"></span><a class="btn sm" href="/img/architecture-scale.png" download>PNG 저장</a><a class="btn sm" href="/img/architecture-scale.svg" download>SVG 저장</a></div>
       <svg class="diagram" viewBox="0 0 1000 600" role="img"
            aria-label="확장 구성: 사용자가 ALB를 거쳐 두 가용 영역의 Auto Scaling Group(EC2 또는 ECS Fargate)으로 연결되고 RDS PostgreSQL Multi-AZ를 사용. 메뉴 이미지는 S3와 CloudFront, 로그·지표는 CloudWatch, 컨테이너 이미지는 ECR">
         <defs>
@@ -168,7 +169,7 @@
 
         <!-- 리전 -->
         <rect class="region" x="190" y="15" width="795" height="570" rx="14"/>
-        <text class="lbl" x="205" y="38" fill="#e67700">AWS 리전</text>
+        <text class="lbl" x="205" y="44" fill="#e67700">AWS 리전</text>
         <rect class="vpc" x="205" y="50" width="560" height="520" rx="12"/>
         <text class="lbl" x="219" y="71" fill="#1971c2">VPC (퍼블릭 · 프라이빗 서브넷, 2개 AZ)</text>
 
@@ -212,20 +213,24 @@
         <path class="arrow" d="M450 288 L450 378" marker-end="url(#a2)"/>
         <path class="arrow" d="M660 288 C660 340 500 340 470 378" marker-end="url(#a2)"/>
         <path class="dash" d="M525 425 L583 425" marker-end="url(#a2)"/>
-        <text class="ts" x="400" y="500">프라이빗 서브넷 (인터넷에서 직접 접근 불가)</text>
+        <text class="ts" x="450" y="494" text-anchor="middle">프라이빗 서브넷</text>
+        <text class="ts" x="660" y="494" text-anchor="middle">프라이빗 서브넷</text>
+        <text class="ts" x="450" y="512" text-anchor="middle">(인터넷 직접 접근 불가)</text>
+        <text class="ts" x="660" y="512" text-anchor="middle">(인터넷 직접 접근 불가)</text>
 
         <!-- 리전 서비스 -->
         <rect class="svc" x="785" y="70" width="185" height="70" rx="10"/>
         <text class="tb" x="877" y="98" text-anchor="middle">S3</text>
         <text class="ts" x="877" y="118" text-anchor="middle">메뉴 이미지 · 일일 백업</text>
-        <path class="arrow-aws" d="M165 95 C190 60 760 50 783 95" marker-end="url(#a2g)"/>
-        <text class="ts" x="560" y="48" fill="#2b8a3e">원본(OAC)</text>
+        <path class="arrow-aws" d="M90 68 V27 H877 V68" marker-end="url(#a2g)"/>
+        <rect x="462" y="19" width="116" height="17" fill="#fff8f0"/>
+        <text class="ts" x="520" y="31" text-anchor="middle" fill="#2b8a3e" style="font-weight:700">원본 요청 (OAC)</text>
 
         <rect class="svc" x="785" y="200" width="185" height="70" rx="10"/>
         <text class="tb" x="877" y="228" text-anchor="middle">ECR</text>
         <text class="ts" x="877" y="248" text-anchor="middle">api 컨테이너 이미지</text>
         <path class="dash" d="M783 235 L742 235" marker-end="url(#a2)"/>
-        <text class="ts" x="748" y="226">pull</text>
+        <text class="ts halo" x="763" y="226" text-anchor="middle">pull</text>
 
         <rect class="svc" x="785" y="330" width="185" height="70" rx="10"/>
         <text class="tb" x="877" y="358" text-anchor="middle">CloudWatch</text>

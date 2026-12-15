@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" width="1000" height="600">
+  <style>
+    svg { font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+    .region { fill: #fff8f0; stroke: #f08c00; stroke-width: 2; }
+    .vpc { fill: #f3f9ff; stroke: #1c7ed6; stroke-width: 2; }
+    .subnet { fill: #ebfbee; stroke: #2b8a3e; stroke-width: 1.5; }
+    .sg { fill: none; stroke: #c92a2a; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .az { fill: none; stroke: #868e96; stroke-width: 1.5; stroke-dasharray: 8 5; }
+    .asg { fill: #fff9db; fill-opacity: .6; stroke: #e67700; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .ec2 { fill: #fff; stroke: #e67700; stroke-width: 2; }
+    .box { fill: #fff; stroke: #495057; stroke-width: 1.5; }
+    .ctr { fill: #e7f5ff; stroke: #1971c2; stroke-width: 1.5; }
+    .data { fill: #f3f0ff; stroke: #6741d9; stroke-width: 1.5; }
+    .svc { fill: #fff; stroke: #2b8a3e; stroke-width: 2; }
+    .iam { fill: #fff0f6; stroke: #c2255c; stroke-width: 1.5; }
+    .t { font-size: 14px; fill: #1f2328; }
+    .tb { font-size: 14px; font-weight: 700; fill: #1f2328; }
+    .ts { font-size: 12px; fill: #495057; }
+    .lbl { font-size: 13px; font-weight: 700; }
+    .arrow { stroke: #343a40; stroke-width: 2; fill: none; }
+    .arrow-aws { stroke: #2b8a3e; stroke-width: 2; fill: none; }
+    .perm { stroke: #c2255c; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+    .dash { stroke: #495057; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+    .halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  </style>
+  <rect width="1000" height="600" fill="#ffffff"/>
+        <defs>
+          <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#343a40"/></marker>
+          <marker id="a1g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#2b8a3e"/></marker>
+          <marker id="a1p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#c2255c"/></marker>
+        </defs>
+
+        <!-- 사용자 -->
+        <rect class="box" x="15" y="150" width="155" height="62" rx="10"/>
+        <text class="tb" x="92" y="176" text-anchor="middle">📱 손님 휴대폰</text>
+        <text class="ts" x="92" y="197" text-anchor="middle">모바일 웹 /, /status.html</text>
+        <rect class="box" x="15" y="300" width="155" height="62" rx="10"/>
+        <text class="tb" x="92" y="326" text-anchor="middle">📟 운영자 태블릿</text>
+        <text class="ts" x="92" y="347" text-anchor="middle">/admin.html (PIN)</text>
+
+        <!-- 인터넷 -->
+        <ellipse cx="240" cy="256" rx="48" ry="32" fill="#f1f3f5" stroke="#868e96" stroke-width="1.5"/>
+        <text class="tb" x="240" y="261" text-anchor="middle">인터넷</text>
+        <path class="arrow" d="M170 181 L198 236" marker-end="url(#a1)"/>
+        <path class="arrow" d="M170 331 L198 276" marker-end="url(#a1)"/>
+
+        <!-- 리전 / VPC -->
+        <rect class="region" x="305" y="15" width="680" height="570" rx="14"/>
+        <text class="lbl" x="320" y="38" fill="#e67700">AWS 리전 ap-southeast-2 (시드니)</text>
+        <rect class="vpc" x="322" y="55" width="448" height="515" rx="12"/>
+        <text class="lbl" x="336" y="76" fill="#1971c2">VPC</text>
+
+        <!-- IGW -->
+        <rect class="box" x="333" y="231" width="72" height="50" rx="8"/>
+        <text class="tb" x="369" y="253" text-anchor="middle">IGW</text>
+        <text class="ts" x="369" y="271" text-anchor="middle">게이트웨이</text>
+        <path class="arrow" d="M288 256 L331 256" marker-end="url(#a1)"/>
+
+        <!-- 퍼블릭 서브넷 / 보안 그룹 / EC2 -->
+        <rect class="subnet" x="420" y="88" width="338" height="470" rx="10"/>
+        <text class="lbl" x="432" y="108" fill="#2b8a3e">퍼블릭 서브넷</text>
+        <rect class="sg" x="432" y="118" width="314" height="430" rx="10"/>
+        <text class="ts" x="444" y="137" fill="#c92a2a" style="font-weight:700">보안 그룹: 80 허용 · 22는 내 IP만</text>
+        <rect class="ec2" x="444" y="146" width="290" height="392" rx="10"/>
+        <text class="tb" x="458" y="168">EC2 (Ubuntu) · Docker Compose</text>
+
+        <rect class="iam" x="458" y="180" width="262" height="34" rx="8"/>
+        <text class="tb" x="589" y="202" text-anchor="middle" fill="#a61e4d">🔑 IAM 역할 (인스턴스 프로파일)</text>
+
+        <rect class="ctr" x="458" y="232" width="262" height="52" rx="8"/>
+        <text class="tb" x="589" y="254" text-anchor="middle">nginx :80</text>
+        <text class="ts" x="589" y="273" text-anchor="middle">정적 파일 + /api/ → api:5000 프록시</text>
+
+        <rect class="ctr" x="458" y="312" width="262" height="52" rx="8"/>
+        <text class="tb" x="589" y="334" text-anchor="middle">api :5000</text>
+        <text class="ts" x="589" y="353" text-anchor="middle">Flask + gunicorn · psycopg · boto3</text>
+
+        <rect class="ctr" x="458" y="392" width="150" height="52" rx="8"/>
+        <text class="tb" x="533" y="414" text-anchor="middle">postgres :5432</text>
+        <text class="ts" x="533" y="433" text-anchor="middle">16-alpine</text>
+
+        <rect class="data" x="628" y="392" width="92" height="52" rx="8"/>
+        <text class="tb" x="674" y="414" text-anchor="middle">볼륨</text>
+        <text class="ts" x="674" y="433" text-anchor="middle">pgdata</text>
+
+        <text class="ts" x="458" y="474">restart: unless-stopped · pg_isready 헬스체크</text>
+        <text class="ts" x="458" y="494">재부팅·down/up 후에도 pgdata 유지</text>
+        <text class="ts" x="458" y="514">(down -v 를 쓰면 삭제됨)</text>
+
+        <path class="arrow" d="M405 256 L456 256" marker-end="url(#a1)"/>
+        <path class="arrow" d="M589 284 L589 310" marker-end="url(#a1)"/>
+        <path class="arrow" d="M533 364 L533 390" marker-end="url(#a1)"/>
+        <path class="arrow" d="M608 418 L626 418" marker-end="url(#a1)"/>
+
+        <!-- 리전 서비스 (VPC 밖) -->
+        <rect class="svc" x="785" y="296" width="185" height="84" rx="10"/>
+        <text class="tb" x="877" y="320" text-anchor="middle">🪣 S3 버킷</text>
+        <text class="ts" x="877" y="340" text-anchor="middle">일일 내역 백업 (CSV · JSON)</text>
+        <text class="ts" x="877" y="357" text-anchor="middle">truck-1/날짜/orders.*</text>
+        <text class="ts" x="877" y="373" text-anchor="middle">퍼블릭 액세스 차단</text>
+
+        <rect class="svc" x="785" y="420" width="185" height="76" rx="10"/>
+        <text class="tb" x="877" y="444" text-anchor="middle">📈 CloudWatch Logs</text>
+        <text class="ts" x="877" y="464" text-anchor="middle">로그 그룹 /foodtruck</text>
+        <text class="ts" x="877" y="482" text-anchor="middle">스트림 nginx · api</text>
+
+        <!-- api → S3 (boto3 PutObject) -->
+        <path class="arrow-aws" d="M720 338 H783" marker-end="url(#a1g)"/>
+        <text class="ts halo" x="752" y="330" text-anchor="middle" fill="#2b8a3e" style="font-weight:700">백업</text>
+        <!-- Docker 데몬(awslogs) → CloudWatch Logs -->
+        <path class="arrow-aws" d="M734 458 H783" marker-end="url(#a1g)"/>
+        <text class="ts halo" x="759" y="450" text-anchor="middle" fill="#2b8a3e" style="font-weight:700">awslogs</text>
+        <!-- IAM 역할 권한 -->
+        <path class="perm" d="M720 197 H978 V330 H974" marker-end="url(#a1p)"/>
+        <path class="perm" d="M978 330 V458 H974" marker-end="url(#a1p)"/>
+        <text class="ts halo" x="850" y="190" text-anchor="middle" fill="#c2255c" style="font-weight:700">역할 권한: S3 · CloudWatch</text>
+      </svg>

@@ -79,7 +79,8 @@ async function loadMenus() {
 
 function renderQuickMenu() {
   $("quick-menu").innerHTML = menus.map((m) => `
-    <button class="btn" data-id="${m.id}" ${m.sold_out ? "disabled" : ""}>
+    <button class="btn quick" data-id="${m.id}" ${m.sold_out ? "disabled" : ""}>
+      ${m.image_url ? `<img src="${esc(m.image_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
       ${esc(m.name)}<span class="p">${m.sold_out ? "품절" : won(m.price)}</span>
     </button>`).join("");
   renderOnsiteCart();
@@ -149,10 +150,11 @@ $("onsite-submit").addEventListener("click", async () => {
 function renderMenuAdmin() {
   $("menu-admin").innerHTML = menus.map((m) => `
     <div class="m">
-      <div><b>${esc(m.name)}</b> <span class="muted">${won(m.price)}</span>
+      <div>${m.image_url ? `<img class="thumb-sm" src="${esc(m.image_url)}" alt="" onerror="this.remove()">` : ""}<b>${esc(m.name)}</b>
+        <span class="muted">${won(m.price)}</span>
         ${m.sold_out ? '<span class="soldout-tag">품절</span>' : ""}</div>
       <div class="row">
-        <input type="url" id="img-${m.id}" value="${esc(m.image_url || "")}" placeholder="https://버킷.s3.리전.amazonaws.com/menu/..." style="flex:1">
+        <input type="text" id="img-${m.id}" value="${esc(m.image_url || "")}" placeholder="/img/menu/파일.jpg 또는 https://..." style="flex:1">
         <button class="btn sm" data-act="img" data-id="${m.id}">이미지 저장</button>
       </div>
       <button class="btn ${m.sold_out ? "ok" : "danger"}" data-act="sold" data-id="${m.id}" data-v="${!m.sold_out}">

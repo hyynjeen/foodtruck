@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import os
+import re
 import time
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -42,7 +43,14 @@ PAY_STATUS_LABEL = {"UNPAID": "결제 대기", "PAID": "결제 완료"}
 # 허용되는 상태 전이: 접수 → 조리 중 → 완료, 진행 중에는 취소 가능
 TRANSITIONS = {"RECEIVED": {"COOKING", "CANCELED"}, "COOKING": {"DONE", "CANCELED"}}
 
-SEED_MENUS = [("떡볶이", 4000), ("순대", 4000), ("어묵", 3000), ("튀김세트", 5000)]
+SEED_MENUS = [
+    ("떡볶이", 4000, "/img/menu/tteokbokki.jpg"),
+    ("순대", 4000, "/img/menu/sundae.jpg"),
+    ("어묵", 3000, "/img/menu/eomuk.jpg"),
+    ("튀김세트", 5000, "/img/menu/twigim.jpg"),
+]
+# image_url: http(s) 주소(S3 객체 URL 등) 또는 같은 서버의 /img/ 아래 경로
+LOCAL_IMAGE_RE = re.compile(r"^/img/(?!.*\.\.)[A-Za-z0-9._/-]+\.(?:jpg|jpeg|png|webp|gif)$")
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS menus (
@@ -131,10 +139,11 @@ def init_db():
                     "SELECT count(*) AS n FROM menus WHERE truck_id = %s", (TRUCK_ID,)
                 ).fetchone()["n"]
                 if count == 0:
-                    for i, (name, price) in enumerate(SEED_MENUS, start=1):
+                    for i, (name, price, image_url) in enumerate(SEED_MENUS, start=1):
                         conn.execute(
-                            "INSERT INTO menus (truck_id, name, price, sort_order) VALUES (%s, %s, %s, %s)",
-                            (TRUCK_ID, name, price, i),
+                            "INSERT INTO menus (truck_id, name, price, sort_order, image_url) "
+                            "VALUES (%s, %s, %s, %s, %s)",
+                            (TRUCK_ID, name, price, i, image_url),
                         )
                     log.info("seeded %d menus", len(SEED_MENUS))
             log.info("database ready (S3 backup: %s)", "on" if S3_ENABLED else "off")
@@ -461,11 +470,12 @@ def admin_update_menu(menu_id):
         url = payload["image_url"]
         if url is None or (isinstance(url, str) and not url.strip()):
             url = None
-        elif not isinstance(url, str) or not url.strip().startswith(("https://", "http://")) \
-                or len(url) > 500:
-            raise ApiError(400, "이미지 URL은 http(s):// 로 시작하는 500자 이하 주소여야 합니다")
         else:
-            url = url.strip()
+            url = url.strip() if isinstance(url, str) else ""
+            remote = url.startswith(("https://", "http://")) and len(url) <= 500
+            if not (remote or LOCAL_IMAGE_RE.match(url)):
+                raise ApiError(400, "이미지 URL은 http(s):// 주소(500자 이하) 또는 "
+                                    "/img/... 이미지 경로여야 합니다")
         sets.append("image_url = %s")
         params.append(url)
     if not sets:

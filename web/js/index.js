@@ -33,14 +33,15 @@ function renderMenus() {
   }
   $("menu").innerHTML = menus.map((m) => {
     const qty = cart[m.id] || 0;
+    // 사진이 없거나 불러오지 못하면 회색 자리 표시(🍢)만 남는다
     const img = m.image_url
-      ? `<img class="menu-thumb" src="${esc(m.image_url)}" alt="" loading="lazy" onerror="this.remove()">`
+      ? `<img src="${esc(m.image_url)}" alt="${esc(m.name)} 사진" loading="lazy" onerror="this.remove()">`
       : "";
     return `
-      <div class="menu-item ${m.sold_out ? "soldout" : ""}">
-        ${img}
+      <div class="menu-item ${m.sold_out ? "soldout" : ""} ${qty ? "picked" : ""}">
+        <div class="menu-photo">${img}${m.sold_out ? '<span class="soldout-cover">품절</span>' : ""}</div>
         <div class="menu-info">
-          <div class="menu-name">${esc(m.name)}${m.sold_out ? '<span class="soldout-tag">품절</span>' : ""}</div>
+          <div class="menu-name">${esc(m.name)}</div>
           <div class="menu-price">${won(m.price)}</div>
         </div>
         <div class="qty">

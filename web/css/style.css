@@ -84,19 +84,36 @@ h2 { font-size: 1.2rem; margin: 0 0 12px; }
 .alert.info { background: #e7f5ff; color: #1971c2; border: 1px solid #a5d8ff; }
 
 /* 손님 메뉴 */
-.menu-list { display: grid; gap: 12px; grid-template-columns: 1fr; }
-@media (min-width: 640px) { .menu-list { grid-template-columns: 1fr 1fr; } }
+/* 메뉴 카드: 사진 위, 이름·가격·수량 아래. 휴대폰에서도 2열 */
+.menu-list { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 760px) { .menu-list { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .menu-item {
-  display: flex; gap: 12px; align-items: center;
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--card); border: 2px solid var(--line); border-radius: var(--radius);
 }
-.menu-item.soldout { opacity: .55; }
-.menu-thumb {
-  width: 64px; height: 64px; border-radius: 10px; object-fit: cover; flex: none; background: #eee;
+.menu-item.picked { border-color: var(--brand); }
+.menu-photo {
+  position: relative; aspect-ratio: 4 / 3; background: #efeae0;
+  display: grid; place-items: center;
 }
-.menu-info { flex: 1; min-width: 0; }
-.menu-name { font-weight: 700; font-size: 1.05rem; }
-.menu-price { color: var(--muted); }
+.menu-photo::before { content: "🍢"; font-size: 2.4rem; opacity: .35; grid-area: 1 / 1; }
+.menu-photo img {
+  grid-area: 1 / 1; width: 100%; height: 100%; object-fit: cover; display: block; position: relative;
+}
+.menu-item.soldout .menu-photo img { filter: grayscale(1); opacity: .45; }
+.soldout-cover {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: #fff; font-size: 1.5rem; font-weight: 900; letter-spacing: .1em;
+  background: rgba(0, 0, 0, .35);
+}
+.menu-info { padding: 10px 12px 4px; }
+.menu-name { font-weight: 800; font-size: 1.05rem; }
+.menu-price { color: var(--muted); font-weight: 600; }
+.menu-item .qty { padding: 6px 12px 12px; justify-content: space-between; }
+.menu-item.soldout .menu-info { opacity: .6; }
+.credits { margin-top: 24px; font-size: .78rem; color: var(--muted); }
+.credits a { color: inherit; }
+.thumb-sm { width: 72px; height: 54px; object-fit: cover; border-radius: 8px; background: #efeae0; vertical-align: middle; margin-right: 8px; }
 .soldout-tag { color: var(--danger); font-weight: 800; margin-left: 6px; }
 .qty { display: flex; align-items: center; gap: 6px; }
 .qty button {
@@ -197,3 +214,8 @@ th { background: #f8f9fa; white-space: nowrap; }
 .diagram { width: 100%; height: auto; background: #fff; border-radius: var(--radius); border: 1px solid var(--line); }
 .diagram text { font-family: inherit; }
 .center { text-align: center; }
+.quick-menu .btn.quick { display: flex; flex-direction: column; align-items: center; padding: 8px; gap: 4px; }
+.quick-menu .btn.quick img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+.quick-menu .btn.quick:disabled img { filter: grayscale(1); }
+.btn.sm[href] { text-decoration: none; display: inline-flex; align-items: center; }
+.card > .row:first-child { margin-bottom: 12px; }
