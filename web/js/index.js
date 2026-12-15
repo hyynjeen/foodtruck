@@ -65,14 +65,18 @@ function updateTotal() {
   $("cb-total").textContent = won(total);
 }
 
-// 주문 상한 안내: 진행 중 주문이 max 이상이면 배너 + 주문 버튼 비활성
+// 주문 상한 안내: 앱 주문 자리(12건)가 다 차면 배너 + 주문 버튼 비활성
+// (현장 주문은 자리가 따로 있어 트럭 앞에서는 계속 주문할 수 있다)
 function renderCapacity(cap) {
-  full = !!cap && !cap.open;
+  const m = cap && cap.MOBILE;
+  full = !!m && !m.open;
   $("busy").classList.toggle("hidden", !full);
   if (full) {
+    const onsiteOpen = cap.ONSITE && cap.ONSITE.open;
     $("busy").innerHTML =
-      `<b>⏳ 지금은 주문이 많아 잠시 주문을 받지 않아요</b><br>` +
-      `<span class="small">진행 중인 주문 ${cap.active}건 / 최대 ${cap.max}건 · 주문이 줄어들면 자동으로 다시 열려요</span>`;
+      `<b>⏳ 지금은 앱 주문이 많아 잠시 앱 주문을 받지 않아요</b><br>` +
+      `<span class="small">진행 중인 앱 주문 ${m.active}건 / 최대 ${m.max}건 · 줄어들면 자동으로 다시 열려요` +
+      `${onsiteOpen ? "<br>급하시면 <b>트럭 앞에서 직접 주문</b>할 수 있어요" : ""}</span>`;
   }
 }
 

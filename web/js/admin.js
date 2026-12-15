@@ -254,17 +254,23 @@ async function loadOrders() {
   }
 }
 
+// 진행 중 주문 자리: 현장 12 + 앱 12 = 24 (주문 번호는 함께 사용)
 function renderCapacity(cap) {
-  if (!cap) return;
-  full = !cap.open;
-  const pct = Math.min(100, Math.round((cap.active / cap.max) * 100));
-  $("cap-line").className = `cap-line ${full ? "full" : cap.active >= cap.max - 5 ? "near" : ""}`;
-  $("cap-line").innerHTML = `<span>진행 중 <b>${cap.active}</b> / ${cap.max}건</span>
-    <span class="cap-bar"><span style="width:${pct}%"></span></span>
-    <span class="small">${full ? "주문 마감 · 새 주문(앱·현장) 불가" : cap.active >= cap.max - 5 ? "곧 마감" : "주문 받는 중"}</span>`;
+  if (!cap || !cap.ONSITE) return;
+  full = !cap.ONSITE.open; // 현장 자리가 다 차면 현장 주문 접수 버튼을 막는다
+  const bar = (label, c) => {
+    const pct = Math.min(100, Math.round((c.active / c.max) * 100));
+    const cls = !c.open ? "full" : c.active >= c.max - 2 ? "near" : "";
+    return `<div class="cap-line ${cls}"><span>${label} <b>${c.active}</b> / ${c.max}</span>
+      <span class="cap-bar"><span style="width:${pct}%"></span></span>
+      <span class="small">${!c.open ? "마감" : c.active >= c.max - 2 ? "곧 마감" : "받는 중"}</span></div>`;
+  };
+  $("cap-line").innerHTML =
+    `<div class="small muted" style="margin-bottom:4px">진행 중 주문 ${cap.active} / ${cap.max}건 (채널별 상한, 주문 번호는 공통)</div>` +
+    bar("현장", cap.ONSITE) + bar("앱", cap.MOBILE);
   $("onsite-full").classList.toggle("hidden", !full);
   if (full) {
-    $("onsite-full").textContent = `진행 중인 주문이 ${cap.max}건이라 새 주문을 받을 수 없습니다. 완료·취소로 줄어들면 다시 열립니다.`;
+    $("onsite-full").textContent = `현장 주문 ${cap.ONSITE.max}건이 진행 중이라 새 현장 주문을 받을 수 없습니다. 완료·취소로 줄어들면 다시 열립니다.`;
   }
   renderOnsiteCart();
 }

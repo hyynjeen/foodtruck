@@ -31,8 +31,11 @@ PRESIGN_SECONDS = 600
 # 현장 주문과 같은 우선순위로 올라가 계속 밀리지 않게 한다(기아 방지).
 PRIORITY_AGING_MIN = 15
 MAX_PRICE = 1_000_000
-# 동시에 진행 중(접수·조리 중)일 수 있는 주문 수 상한. 넘으면 새 주문을 409로 거절한다
-MAX_ACTIVE_ORDERS = 25
+# 동시에 진행 중(접수·조리 중)일 수 있는 주문 수 상한: 채널별 12건씩, 합계 24건.
+# 채널마다 자리를 따로 두므로 앱 주문이 몰려도 줄 선 현장 손님 자리(12건)는 항상 남는다.
+# 주문 번호는 채널과 관계없이 영업일마다 하나의 번호표(1, 2, 3, ...)를 같이 쓴다.
+MAX_ACTIVE = {"ONSITE": 12, "MOBILE": 12}
+MAX_ACTIVE_ORDERS = sum(MAX_ACTIVE.values())  # 24
 
 DB_CONNINFO = make_conninfo(
     host=os.environ.get("DB_HOST", "db"),
@@ -234,16 +237,25 @@ def get_menu(conn, menu_id):
 
 
 def capacity(conn, business_date=None):
-    """오늘 진행 중 주문 수와 상한"""
-    n = conn.execute(
-        "SELECT count(*) AS n FROM orders WHERE truck_id = %s AND business_date = %s "
-        "AND status IN ('RECEIVED', 'COOKING')",
-        (TRUCK_ID, business_date or today_kst())).fetchone()["n"]
-    return {"active": n, "max": MAX_ACTIVE_ORDERS, "open": n < MAX_ACTIVE_ORDERS}
+    """오늘 진행 중 주문 수와 상한 (합계 + 채널별)"""
+    rows = conn.execute(
+        "SELECT channel, count(*) AS n FROM orders WHERE truck_id = %s AND business_date = %s "
+        "AND status IN ('RECEIVED', 'COOKING') GROUP BY channel",
+        (TRUCK_ID, business_date or today_kst())).fetchall()
+    counts = {r["channel"]: r["n"] for r in rows}
+    cap = {"active": sum(counts.values()), "max": MAX_ACTIVE_ORDERS}
+    for ch, mx in MAX_ACTIVE.items():
+        n = counts.get(ch, 0)
+        cap[ch] = {"active": n, "max": mx, "open": n < mx}
+    return cap
 
 
-FULL_MESSAGE = (f"지금은 진행 중인 주문이 {MAX_ACTIVE_ORDERS}건이라 주문을 잠시 받지 않습니다. "
-                "잠시 후 다시 시도해 주세요")
+FULL_MESSAGE = {
+    "MOBILE": f"지금은 앱 주문이 {MAX_ACTIVE['MOBILE']}건 진행 중이라 앱 주문을 잠시 받지 않습니다. "
+              "잠시 후 다시 시도하시거나 트럭 앞에서 주문해 주세요",
+    "ONSITE": f"현장 주문이 {MAX_ACTIVE['ONSITE']}건 진행 중이라 새 현장 주문을 받을 수 없습니다. "
+              "완료·취소로 줄어들면 다시 받을 수 있습니다",
+}
 
 
 def kitchen_sort(orders):
@@ -357,9 +369,9 @@ def create_order(payload, channel, mark_paid=False):
             "SELECT pg_advisory_xact_lock(%s, %s)",
             (TRUCK_ID, int(business_date.strftime("%Y%m%d"))),
         )
-        # 상한 검사도 같은 잠금 안에서 → 동시에 들어와도 25건을 넘지 않는다
-        if not capacity(conn, business_date)["open"]:
-            raise ApiError(409, FULL_MESSAGE)
+        # 채널별 상한 검사도 같은 잠금 안에서 → 동시에 들어와도 채널마다 12건을 넘지 않는다
+        if not capacity(conn, business_date)[channel]["open"]:
+            raise ApiError(409, FULL_MESSAGE[channel])
         ids = sorted({m for m, _ in lines})
         menus = {
             r["id"]: r
