@@ -56,7 +56,14 @@ function render(o) {
 async function loadReview(no) {
   const token = tokenFor(no);
   const box = $("r-review");
-  if (!token) return box.classList.add("hidden");
+  if (!token) {
+    // 숨기지 않고 이유를 알려 준다 (리뷰 기능 이전 주문 / 다른 기기에서 한 주문 / 현장 주문)
+    box.classList.remove("hidden");
+    box.innerHTML = `<h2 style="margin:0 0 4px">⭐ 리뷰</h2>
+      <p class="small" style="margin:0">이 주문은 리뷰를 남길 수 없어요. 리뷰는 <b>이 휴대폰(브라우저)으로 앱에서 주문</b>하고
+      음식을 받은 주문에만 쓸 수 있습니다. 다른 기기에서 주문했거나 리뷰 기능이 생기기 전 주문, 현장 주문은 제외돼요.</p>`;
+    return;
+  }
   try {
     const data = await api("/api/reviews/mine", { headers: { "X-Order-Token": token } });
     if (!data.can_review || !data.items.length) return box.classList.add("hidden");
