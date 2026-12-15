@@ -1,0 +1,16 @@
+{
+  "name": "푸드트럭 주문",
+  "short_name": "푸드트럭",
+  "description": "행사장 푸드트럭 모바일 주문 · 주문 상태 · 영수증",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f4ef",
+  "theme_color": "#d9480f",
+  "icons": [
+    { "src": "/img/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/img/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

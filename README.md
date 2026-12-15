@@ -169,6 +169,11 @@ bash tests/smoke_test.sh http://<EC2-퍼블릭-IP>      # 내 PC에서 (ADMIN_PI
 | 내역 | 날짜별 전체 주문 목록과 요약(총 주문 수, 상태별·채널별 건수, 결제 완료 매출)을 보여 주고 CSV(UTF-8 BOM)로 내려받을 수 있습니다. 결제 완료 매출에서 취소된 주문은 뺍니다. |
 | S3 백업 | "영업 종료 · S3 백업" 버튼은 선택한 날짜 내역을 `s3://버킷/truck-1/YYYY-MM-DD/orders.csv`와 `orders.json`으로 올립니다. "S3 백업 목록"에서 10분 유효한 presigned URL로 내려받을 수 있습니다. |
 | 메뉴 사진 | 손님 화면은 메뉴를 사진 카드로 보여 줍니다(휴대폰 2열, 넓은 화면 4열). 품절 메뉴는 사진이 흑백이 되고 "품절"이 덮이며, 운영자 현장 주문 버튼에도 사진이 나옵니다. 사진 파일은 `web/img/menu/`에 두고 nginx가 제공합니다. 운영자는 메뉴 탭에서 `image_url`을 서버 경로(`/img/menu/파일.jpg`)나 https 주소로 바꾸거나 지울 수 있습니다. 비어 있으면 기본 아이콘을 표시합니다. 사진 출처는 손님 화면 하단과 `web/img/menu/CREDITS.md`에 있습니다. |
+| 결제 내역(영수증) · 결제 연결 | 앱 안에서 돈이 오가지 않고 실제 결제는 트럭 앞 POS(카드) 또는 계좌이체로 합니다. 앱과 결제를 잇는 열쇠는 **주문 번호와 금액**입니다. 손님 앱은 "결제할 때 이 화면을 사장님께 보여 주세요 · 주문 번호 N · 금액 · 수단"을 크게 보여 주고, 이체는 **입금자명 뒤에 주문 번호**를 붙이도록 안내합니다(예: 홍길동37). 사장님이 같은 번호·금액의 "결제 확인 · 계좌이체 6,500원" 버튼을 누르면 서버에 `PAID`와 `paid_at`이 기록되고, 손님 영수증은 5초 안에 "결제 완료 12:34"로 바뀝니다. 실제 PG 연동은 사업자 등록·PG 계약이 필요해 범위 밖입니다. |
+| 현장 주문 우선 | 진행 중 목록은 **조리 순서**로 정렬됩니다: ① 이미 조리 중 ② 우선 그룹: 현장 주문(줄 선 손님), 그리고 결제 확인 후 15분이 지난 앱 주문 ③ 나머지 앱 주문. 같은 그룹 안에서는 접수 번호 순입니다. 앱 주문이 끝없이 밀리지 않도록 15분 뒤 우선 그룹으로 올립니다(기아 방지, `PRIORITY_AGING_MIN`). 손님 앱은 이 순서 기준으로 "내 앞에 N건 대기 중"을 보여 줍니다. |
+| 메뉴 추가 · 가격 변경 | 운영자 "메뉴 · 리뷰" 탭에서 메뉴를 추가하고(이름 1~20자, 가격 0~1,000,000원 10원 단위) 이름과 가격을 바꿀 수 있습니다. 이름이 겹치면 409(UNIQUE 인덱스)입니다. 주문 항목은 주문 당시 이름·가격을 **스냅샷**으로 저장하므로 가격을 바꿔도 지난 주문 금액과 매출은 그대로입니다. 메뉴는 주문 이력이 있어 삭제하지 않고 품절로 내립니다. |
+| 메뉴별 별점 · 리뷰 | 가게가 하나이므로 **음식마다** 별점(1~5)과 한 줄 리뷰(200자)를 받습니다. 리뷰는 **이 휴대폰으로 주문하고 음식을 받은(완료) 손님만**, 주문의 메뉴마다 1번 쓸 수 있습니다. 주문 응답에서 한 번만 주는 무작위 `order_token`(서버 DB와 손님 localStorage에만 존재)으로 본인을 확인하므로, 남의 주문 번호로는 쓸 수 없습니다. 메뉴 카드에 평균 별점과 개수가 나오고, 누르면 리뷰 목록 시트가 열립니다. 운영자는 부적절한 리뷰를 삭제할 수 있습니다. |
+| 손님 주문 취소 | 손님은 "내 주문" 상세에서 **결제 전·조리 전(접수, 결제 대기)** 주문을 직접 취소할 수 있습니다(같은 `order_token`으로 본인 확인). 결제된 주문은 환불이 필요하므로 앱에서 막고(409) 사장님께 요청하도록 안내합니다. |
 | 운영자 보호 | `/api/admin/*`는 `X-Admin-Pin` 헤더가 `.env`의 `ADMIN_PIN`과 같아야 하며, 다르면 401입니다. PIN은 sessionStorage에 보관합니다. |
 
 ### API
@@ -178,11 +183,17 @@ bash tests/smoke_test.sh http://<EC2-퍼블릭-IP>      # 내 PC에서 (ADMIN_PI
 | GET | `/api/health` | `{"status":"ok","db":"ok"}` (DB 연결 확인, 실패 시 503) |
 | GET | `/api/menus` | 메뉴 목록 |
 | POST | `/api/orders` | 모바일 주문 `{"items":[{"menu_id":1,"qty":2}],"payment_method":"CARD","customer_note":""}` |
-| GET | `/api/orders/status?no=N` | 오늘 주문 상태 |
+| GET | `/api/orders/status?no=N` | 오늘 주문 상태 · 영수증 · `queue_ahead`(내 앞 대기 수) |
+| POST | `/api/orders/cancel` | 손님 본인 취소 `{"order_token":"..."}` (접수·결제 전만) |
+| GET | `/api/menus/<id>/reviews` | 메뉴 리뷰 목록(최근 30개) |
+| GET | `/api/reviews/mine` | `X-Order-Token` 헤더의 주문에서 리뷰할 수 있는 메뉴 |
+| POST | `/api/reviews` | 리뷰 작성 `{"order_token":"...","menu_id":1,"rating":5,"comment":""}` |
 | GET | `/api/admin/config` | PIN 확인 + S3 설정 여부 |
-| GET/PATCH | `/api/admin/menus`, `/api/admin/menus/<id>` | 품절 `{"sold_out":true}`, 이미지 `{"image_url":"https://..."}` |
+| GET/POST | `/api/admin/menus` | 메뉴 목록 / 추가 `{"name":"김말이","price":3500}` |
+| PATCH | `/api/admin/menus/<id>` | 이름·가격 `{"price":4500}`, 품절 `{"sold_out":true}`, 이미지 `{"image_url":"..."}` |
+| GET/DELETE | `/api/admin/reviews`, `/api/admin/reviews/<id>` | 리뷰 목록 / 삭제 |
 | POST | `/api/admin/orders` | 현장 주문 (`"paid": true`로 결제 확인 동시 처리) |
-| GET | `/api/admin/orders?filter=active\|done\|all` | 오늘 주문 목록 |
+| GET | `/api/admin/orders?filter=active\|done\|all` | 오늘 주문 목록 (active는 조리 순서, 각 주문에 `priority`) |
 | POST | `/api/admin/orders/<id>/pay` | 결제 확인 |
 | POST | `/api/admin/orders/<id>/status` | `{"status":"COOKING"\|"DONE"\|"CANCELED"}` |
 | GET | `/api/admin/history?date=YYYY-MM-DD`, `/api/admin/history.csv` | 내역 · CSV |
@@ -222,7 +233,16 @@ bash tests/smoke_test.sh http://<EC2-퍼블릭-IP>      # 내 PC에서 (ADMIN_PI
 | 데이터 유지 | `docker compose restart` 후 | 주문 22건 그대로 | ✅ PASS |
 | 데이터 유지 | `docker compose down` → `up -d` 후 | 주문 22건 그대로 | ✅ PASS |
 | 데이터 유지 | EC2 재부팅(`systemctl reboot`) 후 | 컨테이너 3개 자동 기동, 주문 4건·메뉴 사진 설정 그대로, smoke test 25/25 | ✅ PASS (EC2) |
+| 현장 우선 · 메뉴 · 리뷰 · 취소 | `bash tests/feature_test.sh` (35개 항목, 로컬) | 현장 주문이 앞선 모바일 주문보다 먼저, 리뷰는 완료 후 1회·토큰 필수, 메뉴 추가·중복 409·가격 검증, 가격 변경 후 지난 주문 금액 유지, 결제된 주문 취소 409 | ✅ PASS 35/35 |
 | CloudWatch 설정 | `docker compose -f compose.yaml -f compose.aws.yaml config` | awslogs 설정 반영, AWS_REGION 없으면 거부 | ✅ PASS (실제 전송은 EC2에서 확인) |
+
+## 모바일(앱) 화면
+
+손님 화면은 휴대폰 앱이라고 보고 만들었습니다. 폭 640px 이하에서는 하단 탭(메뉴 / 내 주문)과 장바구니 바가 나오고, `manifest.webmanifest`로 홈 화면에 추가하면 주소창 없이 앱처럼 열립니다(설치 안내 팝업은 HTTPS가 있어야 뜨고, HTTP에서는 브라우저 메뉴의 "홈 화면에 추가"로 바로가기를 만듭니다).
+
+![모바일 화면: 메뉴·장바구니 / 내 주문 / 결제 대기·취소 / 완료·별점 리뷰 / 메뉴 리뷰 시트](web/img/screens/mobile-app.png)
+
+왼쪽부터 메뉴(별점·장바구니 바), 내 주문 목록, 결제 대기 주문(사장님께 보여 줄 번호·금액, 내 앞 대기 수, 이체 안내, 주문 취소), 완료 주문(메뉴별 별점 남기기), 메뉴 리뷰 시트입니다.
 
 ## 데이터 유지 확인 방법
 

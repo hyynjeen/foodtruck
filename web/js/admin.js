@@ -57,7 +57,7 @@ document.querySelectorAll(".tabs[role=tablist] button").forEach((b) => {
     document.querySelectorAll(".tabs[role=tablist] button").forEach((x) => x.classList.toggle("active", x === b));
     for (const t of ["orders", "menus", "history"]) $(`tab-${t}`).classList.toggle("hidden", t !== b.dataset.tab);
     hideAlert($("msg"));
-    if (b.dataset.tab === "menus") loadMenus();
+    if (b.dataset.tab === "menus") { loadMenus(); loadReviews(); }
     if (b.dataset.tab === "history") { loadHistory(); loadBackups(); }
   });
 });
@@ -152,7 +152,13 @@ function renderMenuAdmin() {
     <div class="m">
       <div>${m.image_url ? `<img class="thumb-sm" src="${esc(m.image_url)}" alt="" onerror="this.remove()">` : ""}<b>${esc(m.name)}</b>
         <span class="muted">${won(m.price)}</span>
-        ${m.sold_out ? '<span class="soldout-tag">품절</span>' : ""}</div>
+        ${m.sold_out ? '<span class="soldout-tag">품절</span>' : ""}
+        <span class="small">${m.review_count ? `<span class="stars">★</span> ${m.avg_rating.toFixed(1)} (${m.review_count})` : '<span class="muted">리뷰 없음</span>'}</span></div>
+      <div class="row">
+        <input type="text" id="name-${m.id}" value="${esc(m.name)}" maxlength="20" aria-label="메뉴 이름" style="flex:2">
+        <input type="number" id="price-${m.id}" value="${m.price}" min="0" max="1000000" step="10" aria-label="가격" style="flex:1">
+        <button class="btn sm" data-act="edit" data-id="${m.id}">이름·가격 저장</button>
+      </div>
       <div class="row">
         <input type="text" id="img-${m.id}" value="${esc(m.image_url || "")}" placeholder="/img/menu/파일.jpg 또는 https://..." style="flex:1">
         <button class="btn sm" data-act="img" data-id="${m.id}">이미지 저장</button>
@@ -169,17 +175,68 @@ $("menu-admin").addEventListener("click", async (ev) => {
   const id = Number(b.dataset.id);
   const body = b.dataset.act === "sold"
     ? { sold_out: b.dataset.v === "true" }
-    : { image_url: $(`img-${id}`).value.trim() };
+    : b.dataset.act === "edit"
+      ? { name: $(`name-${id}`).value.trim(), price: Number($(`price-${id}`).value) }
+      : { image_url: $(`img-${id}`).value.trim() };
+  const before = menus.find((m) => m.id === id);
   b.disabled = true;
   try {
     const { menu } = await adminApi(`/api/admin/menus/${id}`, { method: "PATCH", body });
     flash("success", b.dataset.act === "sold"
       ? `${menu.name}: ${menu.sold_out ? "품절 처리" : "판매 재개"}`
-      : `${menu.name}: 이미지 ${menu.image_url ? "저장" : "삭제"}`);
+      : b.dataset.act === "edit"
+        ? `${menu.name}: ${won(before ? before.price : menu.price)} → ${won(menu.price)} 저장`
+        : `${menu.name}: 이미지 ${menu.image_url ? "저장" : "삭제"}`);
     await loadMenus();
   } catch (e) {
     flash("error", e.message);
     b.disabled = false;
+  }
+});
+
+$("menu-add").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const body = { name: $("add-name").value.trim(), price: Number($("add-price").value) };
+  if ($("add-img").value.trim()) body.image_url = $("add-img").value.trim();
+  try {
+    const { menu } = await adminApi("/api/admin/menus", { method: "POST", body });
+    flash("success", `메뉴 추가: ${menu.name} ${won(menu.price)}`);
+    ev.target.reset();
+    await loadMenus();
+  } catch (e) {
+    flash("error", e.message);
+  }
+});
+
+async function loadReviews() {
+  try {
+    const { reviews } = await adminApi("/api/admin/reviews");
+    $("rv-list").innerHTML = reviews.length
+      ? `<div class="table-wrap"><table>
+          <thead><tr><th>메뉴</th><th>별점</th><th>내용</th><th>주문</th><th>작성</th><th></th></tr></thead>
+          <tbody>${reviews.map((r) => `
+            <tr><td><b>${esc(r.menu_name)}</b></td>
+              <td class="stars">${starsText(r.rating)}</td>
+              <td>${esc(r.comment || "")}</td>
+              <td>${esc(r.business_date.slice(5))} #${r.order_no}</td>
+              <td>${esc(r.created_at.slice(5, 16))}</td>
+              <td><button class="btn danger sm" data-rv="${r.id}">삭제</button></td></tr>`).join("")}
+          </tbody></table></div>`
+      : '<p class="muted">아직 리뷰가 없습니다.</p>';
+  } catch (e) {
+    if (e.status !== 401) $("rv-list").innerHTML = `<div class="alert error">${esc(e.message)}</div>`;
+  }
+}
+$("rv-load").addEventListener("click", loadReviews);
+$("rv-list").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-rv]");
+  if (!b || !confirm("이 리뷰를 삭제할까요?")) return;
+  try {
+    await adminApi(`/api/admin/reviews/${b.dataset.rv}`, { method: "DELETE" });
+    flash("success", "리뷰를 삭제했습니다");
+    await Promise.all([loadReviews(), loadMenus()]);
+  } catch (e) {
+    flash("error", e.message);
   }
 });
 
@@ -199,7 +256,7 @@ function orderActions(o) {
   const btns = [];
   const live = o.status === "RECEIVED" || o.status === "COOKING";
   if (o.payment_status === "UNPAID" && o.status !== "CANCELED") {
-    btns.push(`<button class="btn ok sm" data-act="pay" data-id="${o.id}">결제 확인 (${LABEL.method[o.payment_method]})</button>`);
+    btns.push(`<button class="btn ok sm" data-act="pay" data-id="${o.id}">결제 확인 · ${LABEL.method[o.payment_method]} ${won(o.total)}</button>`);
   }
   if (o.status === "RECEIVED") {
     const unpaid = o.payment_status !== "PAID";
@@ -228,10 +285,12 @@ function renderOrders(orders) {
         <div class="order-head">
           <span class="order-no">#${o.order_no}</span>
           <span class="badge ${o.channel === "ONSITE" ? "onsite" : "mobile"}">${LABEL.channel[o.channel]}</span>
+          ${o.priority === "ONSITE" && o.status === "RECEIVED" ? '<span class="badge onsite">현장 우선</span>' : ""}
+          ${o.priority === "AGED" && o.status === "RECEIVED" ? '<span class="badge aged">결제 후 15분+ 우선</span>' : ""}
           <span class="badge ${o.payment_status === "PAID" ? "paid" : "unpaid"}">${LABEL.pay[o.payment_status]} · ${LABEL.method[o.payment_method]}</span>
           <span class="badge st-${o.status}">${LABEL.status[o.status]}</span>
           <span class="spacer"></span>
-          <span class="muted small">${o.created_at.slice(11, 16)}</span>
+          <span class="muted small">접수 ${o.created_at.slice(11, 16)}${o.paid_at ? ` · 결제 ${o.paid_at.slice(11, 16)}` : ""}</span>
         </div>
         <div class="order-items">${esc(itemsText(o.items))} · <b>${won(o.total)}</b></div>
         ${o.customer_note ? `<div class="small">📝 ${esc(o.customer_note)}</div>` : ""}

@@ -6,8 +6,9 @@ import json
 import logging
 import os
 import re
+import secrets
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -26,6 +27,10 @@ AWS_REGION = os.environ.get("AWS_REGION", "").strip()
 S3_BUCKET = os.environ.get("S3_BUCKET", "").strip()
 S3_ENABLED = bool(S3_BUCKET)
 PRESIGN_SECONDS = 600
+# 조리 순서: 현장(줄 선 손님) 우선. 단, 모바일 주문도 결제 확인 후 이 시간(분)이 지나면
+# 현장 주문과 같은 우선순위로 올라가 계속 밀리지 않게 한다(기아 방지).
+PRIORITY_AGING_MIN = 15
+MAX_PRICE = 1_000_000
 
 DB_CONNINFO = make_conninfo(
     host=os.environ.get("DB_HOST", "db"),
@@ -78,6 +83,8 @@ CREATE TABLE IF NOT EXISTS orders (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (truck_id, business_date, order_no)
 );
+-- 결제 확인 시각(영수증 표시용). 기존 DB 에도 컬럼만 추가된다
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS order_items (
     id          SERIAL PRIMARY KEY,
@@ -88,6 +95,21 @@ CREATE TABLE IF NOT EXISTS order_items (
     qty         INT  NOT NULL CHECK (qty BETWEEN 1 AND 10)
 );
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_menus_name ON menus (truck_id, name);
+
+-- 리뷰: 앱으로 주문한 손님만(주문 시 받은 토큰으로 본인 확인), 완료된 주문의 메뉴마다 1개
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_token TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_token ON orders (order_token);
+CREATE TABLE IF NOT EXISTS reviews (
+    id          SERIAL PRIMARY KEY,
+    menu_id     INT  NOT NULL REFERENCES menus(id) ON DELETE CASCADE,
+    order_id    INT  NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    rating      INT  NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment     TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (order_id, menu_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reviews_menu ON reviews (menu_id, created_at DESC);
 """
 
 app = Flask(__name__)
@@ -173,6 +195,7 @@ def fmt_kst(ts):
 
 
 def menu_row(r):
+    avg = r.get("avg_rating")
     return {
         "id": r["id"],
         "name": r["name"],
@@ -180,14 +203,54 @@ def menu_row(r):
         "sold_out": r["sold_out"],
         "sort_order": r["sort_order"],
         "image_url": r["image_url"],
+        "avg_rating": float(avg) if avg is not None else None,
+        "review_count": r.get("review_count") or 0,
     }
 
 
+# 메뉴 + 별점 평균·리뷰 수
+MENU_SELECT = """
+SELECT m.*, r.avg_rating, r.review_count
+FROM menus m
+LEFT JOIN (SELECT menu_id, ROUND(AVG(rating)::numeric, 1) AS avg_rating,
+                  COUNT(*)::int AS review_count
+           FROM reviews GROUP BY menu_id) r ON r.menu_id = m.id
+WHERE m.truck_id = %s
+"""
+
+
 def list_menus(conn):
-    rows = conn.execute(
-        "SELECT * FROM menus WHERE truck_id = %s ORDER BY sort_order, id", (TRUCK_ID,)
-    ).fetchall()
+    rows = conn.execute(MENU_SELECT + " ORDER BY m.sort_order, m.id", (TRUCK_ID,)).fetchall()
     return [menu_row(r) for r in rows]
+
+
+def get_menu(conn, menu_id):
+    row = conn.execute(MENU_SELECT + " AND m.id = %s", (TRUCK_ID, menu_id)).fetchone()
+    if not row:
+        raise ApiError(404, "메뉴를 찾을 수 없습니다")
+    return menu_row(row)
+
+
+def kitchen_sort(orders):
+    """진행 중 주문의 조리 순서.
+    1) 이미 조리 중인 주문
+    2) 우선 주문: 현장 주문, 또는 결제 확인 후 PRIORITY_AGING_MIN 분이 지난 모바일 주문
+    3) 나머지 모바일 주문
+    같은 그룹 안에서는 주문 번호(접수) 순. 각 주문에 priority(ONSITE/AGED/NORMAL)를 붙인다."""
+    now = datetime.now(KST)
+
+    def key(o):
+        if o["channel"] == "ONSITE":
+            o["priority"] = "ONSITE"
+        elif o["paid_at"] and now - datetime.strptime(o["paid_at"], "%Y-%m-%d %H:%M:%S") \
+                .replace(tzinfo=KST) >= timedelta(minutes=PRIORITY_AGING_MIN):
+            o["priority"] = "AGED"
+        else:
+            o["priority"] = "NORMAL"
+        return (0 if o["status"] == "COOKING" else 1,
+                0 if o["priority"] != "NORMAL" else 1, o["order_no"])
+
+    return sorted(orders, key=key)
 
 
 def load_orders(conn, business_date, statuses=None, order_id=None, order_no=None):
@@ -228,6 +291,7 @@ def load_orders(conn, business_date, statuses=None, order_id=None, order_no=None
             "payment_method": o["payment_method"],
             "payment_status": o["payment_status"],
             "customer_note": o["customer_note"],
+            "paid_at": fmt_kst(o["paid_at"]),
             "created_at": fmt_kst(o["created_at"]),
             "updated_at": fmt_kst(o["updated_at"]),
             "items": its,
@@ -271,6 +335,7 @@ def create_order(payload, channel, mark_paid=False):
         note = note.strip()[:100] or None
 
     business_date = today_kst()
+    token = secrets.token_urlsafe(18) if channel == "MOBILE" else None
     with get_conn() as conn:
         # 같은 트럭·같은 영업일의 번호 발급을 직렬화 → 동시 주문에도 번호 중복 없음
         conn.execute(
@@ -298,9 +363,10 @@ def create_order(payload, channel, mark_paid=False):
         ).fetchone()["n"]
         order_id = conn.execute(
             "INSERT INTO orders (truck_id, business_date, order_no, channel, payment_method, "
-            "payment_status, customer_note) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            "payment_status, customer_note, paid_at, order_token) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, CASE WHEN %s THEN now() END, %s) RETURNING id",
             (TRUCK_ID, business_date, order_no, channel, method,
-             "PAID" if mark_paid else "UNPAID", note),
+             "PAID" if mark_paid else "UNPAID", note, mark_paid, token),
         ).fetchone()["id"]
         for menu_id, qty in lines:
             m = menus[menu_id]
@@ -309,7 +375,44 @@ def create_order(payload, channel, mark_paid=False):
                 "VALUES (%s, %s, %s, %s, %s)",
                 (order_id, menu_id, m["name"], m["price"], qty),
             )
-        return load_orders(conn, business_date, order_id=order_id)[0]
+        order = load_orders(conn, business_date, order_id=order_id)[0]
+    if token:
+        # 주문 응답에서 한 번만 전달 → 손님 휴대폰(localStorage)에 저장, 리뷰 작성 시 본인 확인용
+        order["order_token"] = token
+    return order
+
+
+def validate_menu_fields(payload, partial):
+    """메뉴 추가(partial=False)·수정(partial=True) 입력 검증 → {컬럼명: 값}"""
+    if not isinstance(payload, dict):
+        raise ApiError(400, "JSON 본문이 필요합니다")
+    out = {}
+    if "name" in payload or not partial:
+        name = payload.get("name")
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 20:
+            raise ApiError(400, "메뉴 이름은 1~20자로 입력해 주세요")
+        out["name"] = name.strip()
+    if "price" in payload or not partial:
+        price = payload.get("price")
+        if not is_int(price) or not 0 <= price <= MAX_PRICE or price % 10:
+            raise ApiError(400, f"가격은 0~{MAX_PRICE:,}원 사이, 10원 단위 정수로 입력해 주세요")
+        out["price"] = price
+    if "sold_out" in payload:
+        if not isinstance(payload["sold_out"], bool):
+            raise ApiError(400, "sold_out 은 true/false 여야 합니다")
+        out["sold_out"] = payload["sold_out"]
+    if "image_url" in payload:
+        url = payload["image_url"]
+        if url is None or (isinstance(url, str) and not url.strip()):
+            url = None
+        else:
+            url = url.strip() if isinstance(url, str) else ""
+            remote = url.startswith(("https://", "http://")) and len(url) <= 500
+            if not (remote or LOCAL_IMAGE_RE.match(url)):
+                raise ApiError(400, "이미지 URL은 http(s):// 주소(500자 이하) 또는 "
+                                    "/img/... 이미지 경로여야 합니다")
+        out["image_url"] = url
+    return out
 
 
 def history_data(conn, business_date):
@@ -426,12 +529,106 @@ def public_order_status():
         raise ApiError(400, "주문 번호를 확인해 주세요")
     with get_conn() as conn:
         found = load_orders(conn, today_kst(), order_no=int(raw))
-    if not found:
-        raise ApiError(404, "주문을 찾을 수 없습니다")
+        if not found:
+            raise ApiError(404, "주문을 찾을 수 없습니다")
+        active = kitchen_sort(load_orders(conn, today_kst(), statuses=["RECEIVED", "COOKING"]))
     o = found[0]
-    return jsonify(order={k: o[k] for k in (
-        "order_no", "business_date", "status", "payment_method", "payment_status",
-        "items", "total", "created_at", "updated_at")})
+    out = {k: o[k] for k in (
+        "order_no", "business_date", "channel", "status", "payment_method", "payment_status",
+        "paid_at", "customer_note", "items", "total", "created_at", "updated_at")}
+    # 내 앞에 남은 주문 수(조리 순서 기준). 접수 상태일 때만 의미가 있다
+    nos = [a["order_no"] for a in active]
+    out["queue_ahead"] = (nos.index(o["order_no"])
+                          if o["status"] == "RECEIVED" and o["order_no"] in nos else None)
+    return jsonify(order=out)
+
+
+@app.post("/api/orders/cancel")
+def public_cancel_order():
+    """손님 본인 취소: 주문 토큰(이 휴대폰에서 주문한 증명)이 있어야 하고,
+    결제 전·조리 전(접수 상태)일 때만 가능. 결제 후에는 환불이 필요하므로 사장님이 취소한다."""
+    payload = request.get_json(silent=True) or {}
+    with get_conn() as conn:
+        o = order_by_token(conn, payload.get("order_token"), lock=True)
+        row = conn.execute("SELECT status, payment_status FROM orders WHERE id = %s",
+                           (o["id"],)).fetchone()
+        if row["status"] != "RECEIVED":
+            raise ApiError(409, f"'{STATUS_LABEL[row['status']]}' 상태의 주문은 취소할 수 없습니다")
+        if row["payment_status"] == "PAID":
+            raise ApiError(409, "이미 결제된 주문은 환불이 필요하므로 트럭 앞에서 사장님께 말씀해 주세요")
+        conn.execute("UPDATE orders SET status = 'CANCELED', updated_at = now() WHERE id = %s",
+                     (o["id"],))
+        return jsonify(order=get_order_by_id(conn, o["id"]))
+
+
+@app.get("/api/menus/<int:menu_id>/reviews")
+def public_menu_reviews(menu_id):
+    with get_conn() as conn:
+        menu = get_menu(conn, menu_id)
+        rows = conn.execute(
+            "SELECT rating, comment, created_at FROM reviews WHERE menu_id = %s "
+            "ORDER BY created_at DESC LIMIT 30", (menu_id,)).fetchall()
+    return jsonify(menu=menu, reviews=[
+        {"rating": r["rating"], "comment": r["comment"], "date": fmt_kst(r["created_at"])[:10]}
+        for r in rows])
+
+
+def order_by_token(conn, token, lock=False):
+    if not isinstance(token, str) or not 10 <= len(token) <= 64:
+        raise ApiError(401, "주문 확인 정보가 없습니다. 이 휴대폰에서 주문한 내역만 리뷰할 수 있습니다")
+    row = conn.execute(
+        "SELECT id, order_no, business_date, status FROM orders WHERE order_token = %s"
+        + (" FOR UPDATE" if lock else ""), (token,)).fetchone()
+    if not row:
+        raise ApiError(401, "주문 확인 정보가 올바르지 않습니다")
+    return row
+
+
+@app.get("/api/reviews/mine")
+def public_my_reviews():
+    """X-Order-Token 헤더의 주문에서 리뷰할 수 있는 메뉴와 이미 남긴 별점"""
+    with get_conn() as conn:
+        o = order_by_token(conn, request.headers.get("X-Order-Token"))
+        items = conn.execute(
+            "SELECT DISTINCT oi.menu_id, oi.menu_name, r.rating, r.comment "
+            "FROM order_items oi LEFT JOIN reviews r "
+            "  ON r.order_id = oi.order_id AND r.menu_id = oi.menu_id "
+            "WHERE oi.order_id = %s AND oi.menu_id IS NOT NULL ORDER BY oi.menu_id",
+            (o["id"],)).fetchall()
+    return jsonify(order_no=o["order_no"], status=o["status"],
+                   can_review=o["status"] == "DONE", items=items)
+
+
+@app.post("/api/reviews")
+def public_create_review():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        raise ApiError(400, "JSON 본문이 필요합니다")
+    menu_id, rating = payload.get("menu_id"), payload.get("rating")
+    if not is_int(menu_id):
+        raise ApiError(400, "menu_id 가 필요합니다")
+    if not is_int(rating) or not 1 <= rating <= 5:
+        raise ApiError(400, "별점은 1~5 사이 정수입니다")
+    comment = payload.get("comment") or None
+    if comment is not None:
+        if not isinstance(comment, str):
+            raise ApiError(400, "리뷰 내용은 문자열이어야 합니다")
+        comment = comment.strip()[:200] or None
+    with get_conn() as conn:
+        o = order_by_token(conn, payload.get("order_token"), lock=True)
+        if o["status"] != "DONE":
+            raise ApiError(409, "음식을 받은 뒤(완료된 주문)에 리뷰를 남길 수 있습니다")
+        if not conn.execute("SELECT 1 FROM order_items WHERE order_id = %s AND menu_id = %s",
+                            (o["id"], menu_id)).fetchone():
+            raise ApiError(400, "이 주문에 포함된 메뉴만 리뷰할 수 있습니다")
+        row = conn.execute(
+            "INSERT INTO reviews (menu_id, order_id, rating, comment) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT (order_id, menu_id) DO NOTHING RETURNING id",
+            (menu_id, o["id"], rating, comment)).fetchone()
+        if not row:
+            raise ApiError(409, "이미 리뷰를 남긴 메뉴입니다")
+        menu = get_menu(conn, menu_id)
+    return jsonify(review_id=row["id"], menu=menu), 201
 
 
 # ---------------------------------------------------------------- 운영자 API
@@ -455,39 +652,64 @@ def admin_menus():
         return jsonify(menus=list_menus(conn))
 
 
+@app.post("/api/admin/menus")
+def admin_create_menu():
+    fields = validate_menu_fields(request.get_json(silent=True), partial=False)
+    with get_conn() as conn:
+        try:
+            row = conn.execute(
+                "INSERT INTO menus (truck_id, name, price, sold_out, image_url, sort_order) "
+                "VALUES (%s, %s, %s, %s, %s, "
+                "  (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM menus WHERE truck_id = %s)) "
+                "RETURNING id",
+                (TRUCK_ID, fields["name"], fields["price"], fields.get("sold_out", False),
+                 fields.get("image_url"), TRUCK_ID)).fetchone()
+        except psycopg.errors.UniqueViolation:
+            raise ApiError(409, f"이미 있는 메뉴 이름입니다: {fields['name']}")
+        return jsonify(menu=get_menu(conn, row["id"])), 201
+
+
 @app.patch("/api/admin/menus/<int:menu_id>")
 def admin_update_menu(menu_id):
-    payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
-        raise ApiError(400, "JSON 본문이 필요합니다")
-    sets, params = [], []
-    if "sold_out" in payload:
-        if not isinstance(payload["sold_out"], bool):
-            raise ApiError(400, "sold_out 은 true/false 여야 합니다")
-        sets.append("sold_out = %s")
-        params.append(payload["sold_out"])
-    if "image_url" in payload:
-        url = payload["image_url"]
-        if url is None or (isinstance(url, str) and not url.strip()):
-            url = None
-        else:
-            url = url.strip() if isinstance(url, str) else ""
-            remote = url.startswith(("https://", "http://")) and len(url) <= 500
-            if not (remote or LOCAL_IMAGE_RE.match(url)):
-                raise ApiError(400, "이미지 URL은 http(s):// 주소(500자 이하) 또는 "
-                                    "/img/... 이미지 경로여야 합니다")
-        sets.append("image_url = %s")
-        params.append(url)
-    if not sets:
-        raise ApiError(400, "변경할 항목(sold_out, image_url)이 없습니다")
+    """이름·가격·품절·사진 변경. 가격을 바꿔도 지난 주문은 order_items 의 스냅샷 가격이 그대로 남는다"""
+    fields = validate_menu_fields(request.get_json(silent=True), partial=True)
+    if not fields:
+        raise ApiError(400, "변경할 항목(name, price, sold_out, image_url)이 없습니다")
+    sets = ", ".join(f"{k} = %s" for k in fields)  # 키는 검증 함수가 정한 컬럼명뿐(사용자 입력 아님)
     with get_conn() as conn:
-        row = conn.execute(
-            f"UPDATE menus SET {', '.join(sets)} WHERE id = %s AND truck_id = %s RETURNING *",
-            (*params, menu_id, TRUCK_ID),
-        ).fetchone()
+        try:
+            row = conn.execute(
+                f"UPDATE menus SET {sets} WHERE id = %s AND truck_id = %s RETURNING id",
+                (*fields.values(), menu_id, TRUCK_ID)).fetchone()
+        except psycopg.errors.UniqueViolation:
+            raise ApiError(409, f"이미 있는 메뉴 이름입니다: {fields.get('name')}")
+        if not row:
+            raise ApiError(404, "메뉴를 찾을 수 없습니다")
+        return jsonify(menu=get_menu(conn, menu_id))
+
+
+@app.get("/api/admin/reviews")
+def admin_reviews():
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT r.id, r.rating, r.comment, r.created_at, m.name AS menu_name, "
+            "       o.order_no, o.business_date "
+            "FROM reviews r JOIN menus m ON m.id = r.menu_id JOIN orders o ON o.id = r.order_id "
+            "WHERE m.truck_id = %s ORDER BY r.created_at DESC LIMIT 100", (TRUCK_ID,)).fetchall()
+    return jsonify(reviews=[{
+        "id": r["id"], "rating": r["rating"], "comment": r["comment"],
+        "menu_name": r["menu_name"], "order_no": r["order_no"],
+        "business_date": r["business_date"].isoformat(), "created_at": fmt_kst(r["created_at"]),
+    } for r in rows])
+
+
+@app.delete("/api/admin/reviews/<int:review_id>")
+def admin_delete_review(review_id):
+    with get_conn() as conn:
+        row = conn.execute("DELETE FROM reviews WHERE id = %s RETURNING id", (review_id,)).fetchone()
     if not row:
-        raise ApiError(404, "메뉴를 찾을 수 없습니다")
-    return jsonify(menu=menu_row(row))
+        raise ApiError(404, "리뷰를 찾을 수 없습니다")
+    return jsonify(deleted=review_id)
 
 
 @app.post("/api/admin/orders")
@@ -506,7 +728,10 @@ def admin_orders():
         raise ApiError(400, "filter 는 active, done, all 중 하나입니다")
     with get_conn() as conn:
         orders = load_orders(conn, today_kst(), statuses=statuses[flt])
-    return jsonify(date=today_kst().isoformat(), orders=orders)
+    if flt == "active":
+        orders = kitchen_sort(orders)  # 조리 순서(현장 우선)대로 내려 준다
+    return jsonify(date=today_kst().isoformat(), orders=orders,
+                   priority_aging_min=PRIORITY_AGING_MIN)
 
 
 @app.post("/api/admin/orders/<int:order_id>/status")
@@ -547,7 +772,8 @@ def admin_confirm_payment(order_id):
         if row["payment_status"] == "PAID":
             raise ApiError(409, "이미 결제 확인된 주문입니다")
         conn.execute(
-            "UPDATE orders SET payment_status = 'PAID', updated_at = now() WHERE id = %s",
+            "UPDATE orders SET payment_status = 'PAID', paid_at = now(), updated_at = now() "
+            "WHERE id = %s",
             (order_id,),
         )
         return jsonify(order=get_order_by_id(conn, order_id))

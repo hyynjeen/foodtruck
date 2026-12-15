@@ -31,7 +31,7 @@
   <main id="app" class="hidden">
     <div class="tabs" role="tablist">
       <button data-tab="orders" class="active">주문 관리</button>
-      <button data-tab="menus">메뉴 · 품절</button>
+      <button data-tab="menus">메뉴 · 리뷰</button>
       <button data-tab="history">내역</button>
     </div>
     <div id="msg" class="alert hidden" role="alert"></div>
@@ -68,6 +68,8 @@
           </div>
         </div>
         <p class="small muted" style="margin-top:0">
+          <b>진행 중 = 조리 순서</b>: 조리 중 → <span class="badge onsite">현장 우선</span>(줄 선 손님) ·
+          결제 후 15분 지난 앱 주문 → 나머지 앱 주문 (같은 그룹은 번호 순)<br>
           5초마다 자동 새로고침 · <span style="background:#fff9db;padding:0 4px">노란 강조</span> = 결제 완료, 아직 미완료 ·
           마지막 갱신 <span id="last-refresh">-</span>
         </p>
@@ -76,11 +78,32 @@
     </section>
 
     <!-- 메뉴 · 품절 -->
-    <section id="tab-menus" class="card hidden">
-      <h2>메뉴 · 품절 · 이미지</h2>
+    <section id="tab-menus" class="hidden">
+     <div class="card">
+      <h2>메뉴 추가</h2>
+      <form id="menu-add" class="row">
+        <input id="add-name" type="text" maxlength="20" placeholder="메뉴 이름 (예: 김말이)" required style="flex:2;min-width:140px">
+        <input id="add-price" type="number" min="0" max="1000000" step="10" placeholder="가격(원)" required style="flex:1;min-width:100px">
+        <input id="add-img" type="text" placeholder="이미지 (선택) /img/menu/파일.jpg" style="flex:2;min-width:160px">
+        <button class="btn primary">추가</button>
+      </form>
+     </div>
+     <div class="card">
+      <h2>메뉴 · 가격 · 품절 · 이미지</h2>
       <p class="small muted">품절로 바꾸면 손님 화면에 바로 "품절"로 표시되고 서버에서도 주문을 거부합니다.
         이미지는 서버에 둔 사진 경로(/img/menu/파일.jpg)나 https 주소(공개된 S3 객체 URL 등)를 넣으세요. 비우면 이미지 없이 표시됩니다.</p>
+      <p class="small muted">가격을 바꿔도 이미 접수된 주문은 주문 당시 가격(스냅샷)으로 남습니다.</p>
       <div id="menu-admin" class="menu-admin"></div>
+     </div>
+     <div class="card">
+      <div class="row">
+        <h2 style="margin:0">손님 리뷰</h2>
+        <span class="spacer"></span>
+        <button id="rv-load" class="btn sm">새로고침</button>
+      </div>
+      <p class="small muted">앱으로 주문하고 음식을 받은 손님이 메뉴마다 남긴 별점입니다. 부적절한 리뷰는 삭제할 수 있습니다.</p>
+      <div id="rv-list"></div>
+     </div>
     </section>
 
     <!-- 내역 -->

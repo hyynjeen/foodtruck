@@ -1,29 +1,15 @@
-// 손님 주문 화면
+// 손님 주문 화면 (휴대폰에서는 앱처럼: 하단 탭 + 장바구니 바)
 const MAX_QTY = 10;
-const STORE_KEY = "foodtruck_orders";
 let menus = [];
 const cart = {}; // menu_id -> qty
 
 const $ = (id) => document.getElementById(id);
 
-function savedOrders() {
-  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch (e) { return []; }
-}
-
-function saveOrder(order) {
-  const today = todayKST();
-  const list = savedOrders().filter((o) => o.date === today); // 지난 날짜는 정리
-  list.push({ no: order.order_no, date: order.business_date || today });
-  localStorage.setItem(STORE_KEY, JSON.stringify(list.slice(-10)));
-}
-
-function renderRecent() {
-  const today = todayKST();
-  const list = savedOrders().filter((o) => o.date === today);
-  $("recent").classList.toggle("hidden", list.length === 0);
-  $("recent-list").innerHTML = list
-    .map((o) => `<a class="btn sm" href="/status.html?no=${o.no}">#${o.no} 상태 보기</a>`)
-    .join("");
+// 메뉴 탭 상단: 오늘 주문이 있으면 "내 주문" 바로가기
+function renderRecentBanner() {
+  const n = todaysOrders().length;
+  $("recent").classList.toggle("hidden", n === 0);
+  $("recent-count").textContent = n;
 }
 
 function renderMenus() {
@@ -43,6 +29,9 @@ function renderMenus() {
         <div class="menu-info">
           <div class="menu-name">${esc(m.name)}</div>
           <div class="menu-price">${won(m.price)}</div>
+          <button type="button" class="menu-rating" data-review="${m.id}">
+            ${m.review_count ? `<span class="stars">★</span> ${m.avg_rating.toFixed(1)} <span class="muted">(${m.review_count})</span>` : '<span class="muted">리뷰 없음</span>'}
+          </button>
         </div>
         <div class="qty">
           <button type="button" data-id="${m.id}" data-d="-1" aria-label="${esc(m.name)} 빼기"
@@ -66,6 +55,10 @@ function updateTotal() {
   $("total").textContent = won(total);
   $("submit").disabled = count === 0;
   $("submit").textContent = count ? `${count}개 주문하기 · ${won(total)}` : "메뉴를 담아 주세요";
+  // 휴대폰 하단 장바구니 바
+  $("cartbar").classList.toggle("hidden", count === 0);
+  $("cb-count").textContent = `${count}개`;
+  $("cb-total").textContent = won(total);
 }
 
 async function loadMenus() {
@@ -81,6 +74,8 @@ async function loadMenus() {
 }
 
 $("menu").addEventListener("click", (ev) => {
+  const rv = ev.target.closest("button[data-review]");
+  if (rv) return openReviews(Number(rv.dataset.review));
   const btn = ev.target.closest("button[data-id]");
   if (!btn) return;
   const id = Number(btn.dataset.id);
@@ -89,12 +84,24 @@ $("menu").addEventListener("click", (ev) => {
   renderMenus();
 });
 
+// 장바구니 바: 결제 수단을 아직 안 보고 왔으면 결제 영역으로 이동, 본 뒤에는 바로 주문
+$("cb-submit").addEventListener("click", () => {
+  const pay = $("pay-card");
+  const rect = pay.getBoundingClientRect();
+  if (rect.top > window.innerHeight - 120) {
+    pay.scrollIntoView({ behavior: "smooth", block: "start" });
+  } else {
+    $("submit").click();
+  }
+});
+
 $("submit").addEventListener("click", async () => {
   hideAlert($("msg"));
   const items = Object.entries(cart).map(([id, qty]) => ({ menu_id: Number(id), qty }));
   if (!items.length) return;
   const method = document.querySelector('input[name="pay"]:checked').value;
   $("submit").disabled = true;
+  $("cb-submit").disabled = true;
   try {
     const { order } = await api("/api/orders", {
       method: "POST",
@@ -104,10 +111,12 @@ $("submit").addEventListener("click", async () => {
     for (const k of Object.keys(cart)) delete cart[k];
     $("note").value = "";
     $("done-no").textContent = order.order_no;
-    $("done-items").textContent = `${itemsText(order.items)} · ${won(order.total)}`;
-    $("done-pay").innerHTML =
-      `<b>${LABEL.method[order.payment_method]}</b> 결제를 선택하셨습니다. 트럭 앞 POS에서 주문 번호 ` +
-      `<b>${order.order_no}번</b>을 말씀하고 결제해 주세요. 결제 확인 후 조리를 시작합니다.`;
+    $("done-owner").innerHTML =
+      `결제할 때 이 화면을 사장님께 보여 주세요<br>주문 번호 <b>${order.order_no}</b> · ` +
+      `<b>${won(order.total)}</b> · ${LABEL.method[order.payment_method]}`;
+    $("done-receipt").innerHTML = receiptHtml(order);
+    $("done-pay").innerHTML = payGuide(order) +
+      " 결제 확인 후 조리를 시작합니다. 이 내역은 아래 <b>내 주문</b> 탭에서 다시 볼 수 있습니다.";
     $("done-status-link").href = `/status.html?no=${order.order_no}`;
     $("order-form").classList.add("hidden");
     $("done").classList.remove("hidden");
@@ -117,17 +126,43 @@ $("submit").addEventListener("click", async () => {
     window.scrollTo(0, 0);
     if (e.status === 409 || e.status === 400) await loadMenus(); // 품절 등 최신 메뉴로 갱신
   } finally {
+    $("cb-submit").disabled = false;
     updateTotal();
+    renderRecentBanner();
   }
 });
+
+// 메뉴별 리뷰 보기(바텀 시트)
+async function openReviews(menuId) {
+  $("sheet-body").innerHTML = '<p class="muted">불러오는 중…</p>';
+  $("sheet").classList.remove("hidden");
+  try {
+    const { menu, reviews } = await api(`/api/menus/${menuId}/reviews`);
+    $("sheet-title").textContent = `${menu.name} 리뷰`;
+    $("sheet-body").innerHTML = `
+      <div class="rv-summary">
+        <span class="stars big">${menu.review_count ? starsText(menu.avg_rating) : "☆☆☆☆☆"}</span>
+        <b>${menu.review_count ? menu.avg_rating.toFixed(1) : "-"}</b>
+        <span class="muted">리뷰 ${menu.review_count}개</span>
+      </div>
+      ${reviews.length ? reviews.map((r) => `
+        <div class="rv-item">
+          <div><span class="stars">${starsText(r.rating)}</span> <span class="muted small">${esc(r.date)}</span></div>
+          ${r.comment ? `<div>${esc(r.comment)}</div>` : ""}
+        </div>`).join("") : '<p class="muted">아직 리뷰가 없습니다. 음식을 받은 뒤 <b>내 주문</b> 탭에서 첫 리뷰를 남겨 주세요!</p>'}`;
+  } catch (e) {
+    $("sheet-body").innerHTML = `<div class="alert error">${esc(e.message)}</div>`;
+  }
+}
+$("sheet-close").addEventListener("click", () => $("sheet").classList.add("hidden"));
+$("sheet").addEventListener("click", (ev) => { if (ev.target === $("sheet")) $("sheet").classList.add("hidden"); });
 
 $("again").addEventListener("click", () => {
   $("done").classList.add("hidden");
   $("order-form").classList.remove("hidden");
-  renderRecent();
   loadMenus();
 });
 
-renderRecent();
+renderRecentBanner();
 loadMenus();
 setInterval(loadMenus, 15000); // 품절 상태 주기적 반영
