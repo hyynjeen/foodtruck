@@ -221,6 +221,7 @@ bash tests/smoke_test.sh http://<EC2-퍼블릭-IP>      # 내 PC에서 (ADMIN_PI
 | 정적 페이지 | `/`, `/status.html`, `/admin.html`, `/architecture.html`, css, js | 200 | ✅ PASS |
 | 데이터 유지 | `docker compose restart` 후 | 주문 22건 그대로 | ✅ PASS |
 | 데이터 유지 | `docker compose down` → `up -d` 후 | 주문 22건 그대로 | ✅ PASS |
+| 데이터 유지 | EC2 재부팅(`systemctl reboot`) 후 | 컨테이너 3개 자동 기동, 주문 4건·메뉴 사진 설정 그대로, smoke test 25/25 | ✅ PASS (EC2) |
 | CloudWatch 설정 | `docker compose -f compose.yaml -f compose.aws.yaml config` | awslogs 설정 반영, AWS_REGION 없으면 거부 | ✅ PASS (실제 전송은 EC2에서 확인) |
 
 ## 데이터 유지 확인 방법
@@ -239,6 +240,21 @@ sudo reboot            # EC2: 재접속 후 docker compose ps 로 자동 기동 
 # 3) 같은 명령으로 개수가 그대로인지 확인, 화면에서도 /admin.html 내역 탭으로 확인
 docker volume ls | grep pgdata
 ```
+
+## 접속이 끊길 때 (학교·회사망)
+
+일부 학교·기관 네트워크는 필터가 짧은 시간에 반복되는 요청을 막아, 이 서버 IP로 가는 연결(웹·SSH)이 1~2분씩 끊길 수 있습니다. 이때 화면에는 "서버에 연결할 수 없습니다"가 뜹니다. 2026-12-15에 같은 1분 동안 1초 간격으로 접속해 비교했습니다.
+
+| 접속 위치 | 성공 |
+|---|---|
+| EC2 자신 → 퍼블릭 IP | 60 / 60 |
+| 학교망 PC → 퍼블릭 IP | 17 / 60 |
+
+서버가 아니라 네트워크 경로의 문제입니다. 다음 방법을 쓰세요.
+
+- 휴대폰 데이터나 다른 네트워크에서 접속합니다.
+- 같은 버전을 로컬(`http://localhost`)에서 실행해 시연합니다.
+- 네트워크 관리자에게 서버 IP를 예외로 등록해 달라고 요청합니다.
 
 ## 보안 메모 · 한계
 
