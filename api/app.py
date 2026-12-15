@@ -31,11 +31,11 @@ PRESIGN_SECONDS = 600
 # 현장 주문과 같은 우선순위로 올라가 계속 밀리지 않게 한다(기아 방지).
 PRIORITY_AGING_MIN = 15
 MAX_PRICE = 1_000_000
-# 동시에 진행 중(접수·조리 중)일 수 있는 주문 수 상한: 채널별 12건씩, 합계 24건.
-# 채널마다 자리를 따로 두므로 앱 주문이 몰려도 줄 선 현장 손님 자리(12건)는 항상 남는다.
+# 동시에 진행 중(접수·조리 중)일 수 있는 주문 수 상한: 현장 15건, 앱 10건, 합계 25건.
+# 채널마다 자리를 따로 두므로 앱 주문이 몰려도 줄 선 현장 손님 자리(15건)는 항상 남는다.
 # 주문 번호는 채널과 관계없이 영업일마다 하나의 번호표(1, 2, 3, ...)를 같이 쓴다.
-MAX_ACTIVE = {"ONSITE": 12, "MOBILE": 12}
-MAX_ACTIVE_ORDERS = sum(MAX_ACTIVE.values())  # 24
+MAX_ACTIVE = {"ONSITE": 15, "MOBILE": 10}
+MAX_ACTIVE_ORDERS = sum(MAX_ACTIVE.values())  # 25
 
 DB_CONNINFO = make_conninfo(
     host=os.environ.get("DB_HOST", "db"),
@@ -369,7 +369,7 @@ def create_order(payload, channel, mark_paid=False):
             "SELECT pg_advisory_xact_lock(%s, %s)",
             (TRUCK_ID, int(business_date.strftime("%Y%m%d"))),
         )
-        # 채널별 상한 검사도 같은 잠금 안에서 → 동시에 들어와도 채널마다 12건을 넘지 않는다
+        # 채널별 상한 검사도 같은 잠금 안에서 → 동시에 들어와도 채널별 상한을 넘지 않는다
         if not capacity(conn, business_date)[channel]["open"]:
             raise ApiError(409, FULL_MESSAGE[channel])
         ids = sorted({m for m, _ in lines})

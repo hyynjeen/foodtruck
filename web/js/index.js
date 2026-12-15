@@ -65,7 +65,7 @@ function updateTotal() {
   $("cb-total").textContent = won(total);
 }
 
-// 주문 상한 안내: 앱 주문 자리(12건)가 다 차면 배너 + 주문 버튼 비활성
+// 주문 상한 안내: 앱 주문 자리(10건)가 다 차면 배너 + 주문 버튼 비활성
 // (현장 주문은 자리가 따로 있어 트럭 앞에서는 계속 주문할 수 있다)
 function renderCapacity(cap) {
   const m = cap && cap.MOBILE;

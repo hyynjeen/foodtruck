@@ -254,7 +254,7 @@ async function loadOrders() {
   }
 }
 
-// 진행 중 주문 자리: 현장 12 + 앱 12 = 24 (주문 번호는 함께 사용)
+// 진행 중 주문 자리: 현장 15 + 앱 10 = 25 (주문 번호는 함께 사용)
 function renderCapacity(cap) {
   if (!cap || !cap.ONSITE) return;
   full = !cap.ONSITE.open; // 현장 자리가 다 차면 현장 주문 접수 버튼을 막는다
